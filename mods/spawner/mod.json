@@ -1,0 +1,11 @@
+{
+  "id": "spawner",
+  "name": "Spawner",
+  "version": "1.0.0",
+  "description": "Spawn dinos at a level and give resources.",
+  "authors": [
+    "ArkModLoader"
+  ],
+  "loader": ">=1.0",
+  "scripts": "spawner.lua"
+}

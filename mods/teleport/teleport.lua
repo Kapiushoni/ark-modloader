@@ -1,4 +1,4 @@
--- Teleport: three saved points (kept in ArkMods/teleport.ini) and an "up" button for when you
+-- Teleport: three saved points (kept in teleport/config.ini) and an "up" button for when you
 -- are stuck. MODS panel -> Teleport -> "Teleport" OPEN >.
 MOD_NAME = "Teleport"
 

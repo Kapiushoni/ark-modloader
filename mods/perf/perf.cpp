@@ -1,7 +1,7 @@
 // Perf: engine console variables that cut CPU work without touching how the game looks.
 // ARK Mobile on an x86 emulator is CPU-bound (ARM code is translated), so the wins are in
 // threading: animation, ticking and GC off the game thread. Each tweak is a line in
-// ArkMods/perf.ini ("cvar = value", "-" = leave the game's value); edits apply while the game
+// perf/config.ini ("cvar = value", "-" = leave the game's value); edits apply while the game
 // runs, and switching the mod off (or setting "-") puts the game's own value back.
 #include <arkmod.h>
 
@@ -17,7 +17,7 @@ const ArkModAPI* api;
 
 struct Tweak {
     const char* name;
-    const char* def;   // value written to perf.ini the first time ("-" = off by default)
+    const char* def;   // value written to config.ini the first time ("-" = off by default)
     const char* help;
 };
 

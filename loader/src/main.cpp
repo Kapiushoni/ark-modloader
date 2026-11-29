@@ -21,7 +21,7 @@
 
 namespace {
 
-constexpr const char* kVersion = "0.9.0";
+constexpr const char* kVersion = "1.0.0";
 
 std::string PackageName() {
     char buf[256] = {};
@@ -132,7 +132,7 @@ void* LoaderThread(void*) {
 
     if (!ui::Init()) LOGE("in-game MODS panel unavailable (mods still load)");
     if (!events::Init()) LOGE("object creation events unavailable");
-    mods::Setup(modsDir, "/data/data/" + pkg + "/files/arkmods_cache");
+    mods::Setup(modsDir, "/data/data/" + pkg + "/files/arkmods_cache", kVersion);
     LOG("watching %s (new, changed and removed mods are applied live)", modsDir.c_str());
 
     for (int t = 1;; ++t) {

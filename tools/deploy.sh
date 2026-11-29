@@ -29,11 +29,20 @@ install_lib work/libgnustl_shared.so libgnustl_shared.so
 
 MODS=/sdcard/Android/data/$PKG/files/ArkMods
 "$ADB" -s $S shell mkdir -p $MODS
-for f in $("$ADB" -s $S shell ls $MODS | tr -d '\r'); do
-  case "$f" in *.so|*.lua) "$ADB" -s $S shell rm -f "$MODS/$f" ;; esac
+# Old single-file mods (before 1.0) would only be reported as ignored: remove them.
+"$ADB" -s $S shell "cd $MODS && rm -f *.so *.lua"
+STAGE=loader/build/stage
+rm -rf "$STAGE"; mkdir -p "$STAGE"
+PY=""; for c in python3 python; do "$c" -c "import json" 2>/dev/null && { PY=$c; break; }; done
+for id in $("$PY" -I tools/stage_mods.py "$STAGE" ${DEPLOY_MODS:-} | tr -d '\r'); do
+  # Replace the mod's files but keep its settings (*.ini).
+  "$ADB" -s $S shell "mkdir -p $MODS/$id && cd $MODS/$id && find . -type f ! -name '*.ini' -delete"
 done
-for m in loader/build/mods/*.so; do [ -e "$m" ] && "$ADB" -s $S push "$m" $MODS/ >/dev/null; done
-for m in mods/*/*.lua; do [ -e "$m" ] && "$ADB" -s $S push "$m" $MODS/ >/dev/null; done
+# adb push cannot create sub-folders under Android/data on Android 11+ (chown fails on the
+# FUSE mount): push to /data/local/tmp and copy from there.
+"$ADB" -s $S shell rm -rf /data/local/tmp/arkml_stage
+"$ADB" -s $S push "$STAGE" /data/local/tmp/arkml_stage >/dev/null
+"$ADB" -s $S shell "cp -r /data/local/tmp/arkml_stage/. $MODS/ && rm -rf /data/local/tmp/arkml_stage"
 echo "mods on device: $("$ADB" -s $S shell ls $MODS | tr -d '\r' | tr '\n' ' ')"
 
 "$ADB" -s $S logcat -c

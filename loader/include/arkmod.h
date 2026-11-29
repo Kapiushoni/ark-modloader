@@ -1,22 +1,23 @@
 /*
  * ArkModLoader public API (C ABI) — ARK Mobile 2.0.29, UE 4.17, arm64.
  *
- * A mod is an arm64 Android shared library placed in
- *   /sdcard/Android/data/com.studiowildcard.wardrumstudios.ark/files/ArkMods/
- * that exports:
- *   const char* ArkMod_Name(void);                 // optional
- *   int         ArkMod_Init(const ArkModAPI* api); // required, return 0 on success
- *
- * Optional export (API v2):
- *   void        ArkMod_Shutdown(void);             // undo your changes before unload/reload
+ * A mod is a folder in
+ *   /sdcard/Android/data/com.studiowildcard.wardrumstudios.ark/files/ArkMods/<folder>/
+ * with a mod.json (see mods/MANIFEST.md). Native code is listed there under "native":
+ *   "native": ["lib/arm64/libmy_mod.so"]
+ * Each listed arm64 Android shared library is loaded in order and may export:
+ *   const char* ArkMod_Name(void);                 // optional (the manifest's "name" is shown)
+ *   int         ArkMod_Init(const ArkModAPI* api); // return 0 on success; without it the
+ *                                                  // library is just loaded (a helper)
+ *   void        ArkMod_Shutdown(void);             // optional: undo your changes before unload
  *
  * ArkMod_Init and ArkMod_Shutdown run on the game thread. Hook, tick, draw and touch
  * callbacks run on the game thread too; engine calls are safe there.
  *
- * Mods are hot-reloaded when their .so changes and can be switched on/off in the in-game
- * MODS panel. Everything a mod registered through this API is removed automatically when
- * it is unloaded. Mods that call inline_hook() cannot be unloaded at runtime (the change
- * applies after a game restart).
+ * Mods are hot-reloaded when a file in their folder changes (settings *.ini excluded) and can be
+ * switched on/off in the in-game MODS panel. Everything a mod registered through this API is
+ * removed automatically when it is unloaded. Mods that call inline_hook() cannot be unloaded at
+ * runtime (the change applies after a game restart).
  *
  * Paths look like "/Script/Engine.Actor.ReceiveBeginPlay" or
  * "/Game/PrimalEarth/UI/MainMenuUI.MainMenuUI_C.Construct" (all '.' separated,
@@ -32,7 +33,7 @@
 extern "C" {
 #endif
 
-#define ARKMOD_API_VERSION 3
+#define ARKMOD_API_VERSION 4
 
 typedef struct UObject UObject;
 
@@ -97,7 +98,7 @@ typedef struct ArkModAPI {
 
     /* ---- v2 (check api->version >= 2) ---- */
 
-    /* Settings from ArkMods/<mod>.ini ("key = value" lines; <mod> = file name without lib/.so).
+    /* Settings from <mod folder>/config.ini ("key = value" lines).
        Missing keys are appended to the file with the default, so users can see what to edit.
        Edits are picked up while the game runs. */
     const char* (*config_string)(const char* key, const char* def);
@@ -143,6 +144,11 @@ typedef struct ArkModAPI {
 
     /* Writes key = value into your ini (other lines and comments are kept). */
     void     (*config_set)(const char* key, const char* value);
+
+    /* ---- v4 (check api->version >= 4) ---- */
+
+    /* Full path of your mod's folder (where mod.json is), for your own data files. */
+    const char* (*mod_dir)(void);
 } ArkModAPI;
 
 #ifdef __cplusplus

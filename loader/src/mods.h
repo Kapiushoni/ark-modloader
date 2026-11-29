@@ -1,5 +1,6 @@
-// Mod registry: discovery, load / unload / hot-reload, enable state (ArkMods/mods.ini),
-// per-mod settings (ArkMods/<mod>.ini) and the ArkModAPI table.
+// Mod registry: mod folders (ArkMods/<folder>/mod.json), dependency resolution and load order,
+// load / unload / hot-reload, enable state (ArkMods/mods.ini), per-mod settings
+// (ArkMods/<folder>/config.ini) and the ArkModAPI table.
 #pragma once
 #include <string>
 #include <vector>
@@ -8,7 +9,7 @@
 
 namespace mods {
 
-void Setup(const std::string& modsDir, const std::string& cacheDir);
+void Setup(const std::string& modsDir, const std::string& cacheDir, const char* loaderVersion);
 const std::string& Dir();  // the ArkMods folder
 
 // Loader thread: compare the folder with the registry and queue loads/reloads/unloads
@@ -16,10 +17,10 @@ const std::string& Dir();  // the ArkMods folder
 void Scan();
 
 // Game thread.
-void SetEnabled(const std::string& file, bool enabled);
+void SetEnabled(const std::string& id, bool enabled);
 std::vector<ui::ModRow> PanelRows();
 
-// Panel toggles are remembered per mod as "toggle.<label> = 0/1" in ArkMods/<mod>.ini.
+// Panel toggles are remembered per mod as "toggle.<label> = 0/1" in its config.ini.
 void RestoreToggle(const void* owner, const std::string& label, int* value);
 void SaveToggle(const void* owner, const std::string& label, int value);
 

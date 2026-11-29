@@ -1,0 +1,11 @@
+{
+  "id": "lua_example",
+  "name": "Lua Example",
+  "version": "1.0.0",
+  "description": "Example script.",
+  "authors": [
+    "ArkModLoader"
+  ],
+  "loader": ">=1.0",
+  "scripts": "lua_example.lua"
+}

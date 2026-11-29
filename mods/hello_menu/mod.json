@@ -1,0 +1,13 @@
+{
+  "id": "hello_menu",
+  "name": "Hello Menu",
+  "version": "1.0.0",
+  "description": "Renames PLAY ARK in the main menu (button_text setting).",
+  "authors": [
+    "ArkModLoader"
+  ],
+  "loader": ">=1.0",
+  "native": [
+    "lib/arm64/libhello_menu.so"
+  ]
+}

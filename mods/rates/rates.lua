@@ -1,5 +1,5 @@
 -- Rates: game multipliers (XP, taming, harvesting, damage, hunger/thirst...) for single player.
--- Each value multiplies the game's own setting; 1 = unchanged. Saved in ArkMods/rates.ini and
+-- Each value multiplies the game's own setting; 1 = unchanged. Saved in rates/config.ini and
 -- applied whenever a map is loaded. Switching the mod off puts the original values back.
 MOD_NAME = "Rates"
 

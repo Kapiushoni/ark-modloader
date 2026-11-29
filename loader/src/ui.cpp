@@ -245,12 +245,12 @@ void RefreshRows() {
 
     std::string key;  // rebuild only when the list itself changes
     for (const ModRow& m : mods) {
-        key += m.file + '|' + m.name + '|' + m.note + '|' + char('0' + m.loaded) + '\n';
+        key += m.id + '|' + m.name + '|' + m.note + '|' + char('0' + m.loaded) + '\n';
         if (!m.loaded) continue;
         for (const Toggle& t : toggles)
-            if (t.owner == m.owner) key += "  " + t.label + '\n';
+            if (m.Owns(t.owner)) key += "  " + t.label + '\n';
         for (auto& w : windows)
-            if (w.second->owner == m.owner && w.second->listed)
+            if (m.Owns(w.second->owner) && w.second->listed)
                 key += "  [" + std::to_string(w.first) + "]" + w.second->title + '\n';
         if (m.hasSettings) key += "  settings\n";
     }
@@ -263,12 +263,12 @@ void RefreshRows() {
         for (const ModRow& m : mods) {
             Row r = AddRow(list, m.name, i18n::Tr(m.note), true, 0);
             SetOnOff(r, m.enabled);
-            gActions[r.button] = Action{Action::EnableMod, m.file, !m.enabled};
+            gActions[r.button] = Action{Action::EnableMod, m.id, !m.enabled};
             gRows.push_back(r);
             gRowKinds.push_back({true, nullptr, 0});
             if (!m.loaded) continue;
             for (const Toggle& t : toggles) {
-                if (t.owner != m.owner) continue;
+                if (!m.Owns(t.owner)) continue;
                 Row tr = AddRow(list, t.label, "", false, 56);
                 SetOnOff(tr, t.value && *t.value);
                 gActions[tr.button] = Action{Action::FlipToggle, "", false, t.value, t.label, t.owner};
@@ -276,7 +276,7 @@ void RefreshRows() {
                 gRowKinds.push_back({false, t.value, 0});
             }
             for (auto& w : windows) {
-                if (w.second->owner != m.owner || !w.second->listed) continue;
+                if (!m.Owns(w.second->owner) || !w.second->listed) continue;
                 Row wr = AddRow(list, w.second->title, "", false, 56);
                 SetState(wr, i18n::Tr("OPEN >").c_str(), kLink);
                 Action a{Action::OpenWindow};
@@ -288,7 +288,7 @@ void RefreshRows() {
             if (m.hasSettings) {
                 Row sr = AddRow(list, i18n::Tr("SETTINGS"), "", false, 56);
                 SetState(sr, i18n::Tr("OPEN >").c_str(), kLink);
-                Action a{Action::OpenSettings, "", false, nullptr, m.name, m.owner};
+                Action a{Action::OpenSettings, "", false, nullptr, m.name, m.Owner()};
                 gActions[sr.button] = a;
                 gRows.push_back(sr);
                 gRowKinds.push_back({false, nullptr, -1});

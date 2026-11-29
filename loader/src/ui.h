@@ -34,13 +34,19 @@ void DrawText(const char* ascii, float x, float y, float scale, float r, float g
 
 // What the panel shows for one mod (provided by the mods module).
 struct ModRow {
-    std::string file;      // key for SetEnabled
+    std::string id;        // key for SetEnabled
     std::string name;
     bool enabled;          // user's choice (persisted)
     bool loaded;           // currently running
     std::string note;      // e.g. "restart the game to apply", "failed to load - see loader.log"
-    const void* owner;     // module base while loaded (toggles are looked up by it)
-    bool hasSettings;      // its <mod>.ini has settings (other than remembered toggles)
+    std::vector<const void*> owners;  // owner tokens of its loaded parts (toggles are looked up by them)
+    bool hasSettings;      // its config.ini has settings (other than remembered toggles)
+
+    bool Owns(const void* o) const {
+        for (const void* x : owners) if (x == o) return true;
+        return false;
+    }
+    const void* Owner() const { return owners.empty() ? nullptr : owners[0]; }
 };
 
 // One "key = value" line of a mod's ini, for the SETTINGS window.
