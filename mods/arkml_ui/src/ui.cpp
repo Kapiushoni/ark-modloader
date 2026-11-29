@@ -628,7 +628,7 @@ void RefreshDetail() {
         UObject* h = NewText(head.c_str(), 24);
         umg::SetTextColor(h, kVersion.r, kVersion.g, kVersion.b);
         umg::SetPadding(umg::AddChild(list, h), 8, 0, 8, 6);
-        for (const std::string& line : Wrap(m->description.empty() ? i18n::Tr("no description") : m->description, 60))
+        for (const std::string& line : Wrap(m->description.empty() ? i18n::Tr("no description") : m->description, 46))
             umg::SetPadding(umg::AddChild(list, NewText(line.c_str(), 22)), 8, 0, 8, 2);
         if (!m->note.empty()) {
             UObject* n = NewText(i18n::Tr(m->note).c_str(), 20);
