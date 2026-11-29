@@ -887,13 +887,6 @@ void* FTextAssignStr(const std::string& v, void* t) {
 }
 std::string FTextToString(ue4::FText* t) { return engine::TextToUtf8(*t); }
 
-// string -> FString / FName / FText conversions (so "abc" can be passed or assigned).
-ue4::FString StrToFString(std::string* s) {
-    ue4::FString r;
-    StrSet(&r, engine::FromUtf8(s->c_str()));
-    return r;
-}
-
 void RegisterValueCore() {
     int r;
     r = E->RegisterObjectType("FString", sizeof(ue4::FString), asOBJ_VALUE | asOBJ_APP_CLASS_CDAK);
