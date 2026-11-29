@@ -234,3 +234,141 @@
 - Templates: mods/template/my_mod.lua (verified: MaxWalkSpeed 492.8 -> 1200 via the MY FEATURE row,
   restored on unload) and my_mod.cpp (builds with the one-line clang++ from QUICKSTART, loads, init 0).
   mods/QUICKSTART.md = "first mod in 5 minutes".
+
+## Performance on MuMu (2026-11-26)
+- Hardware tested: i5-13420H, Intel UHD only. MuMu instance: 1280x720, 6 vCPU / 6 GB, Vulkan renderer.
+- FPS cap: ShooterGame/Config/DefaultEngine.ini (pakchunk0) has `SmoothedFrameRateRange` upper bound
+  30 (bSmoothFrameRate=true from BaseEngine). Override in the user's
+  `files/ShooterGame/Saved/Config/Android/Engine.ini` with `[/Script/Engine.Engine]`
+  UpperBound 61 — the game keeps it (re-saved after a run). Engine is UE 4.17, TCHAR = 4 bytes.
+- Measured with SurfaceFlinger `--latency` on the game's BLAST layer (main menu flythrough, very noisy:
+  only alternating A/B samples are meaningful). On battery ~17-20 FPS, on AC ~22-25 (peaks 40-50).
+- Bottleneck: not the GPU (host 3D ~20%), not one saturated thread: game thread ~75%, render thread
+  ~55-60% — both wait, most likely on the emulator's GL bridge. DX vs Vulkan renderer: ~17 vs ~19.
+- Already on in the game: a.ParallelAnimUpdate/Evaluation, tick.AllowAsyncComponentTicks,
+  r.OneFrameThreadLag, gc.AllowParallelGC; r.AllowOcclusionQueries=0. RHI.SyncIntervalOgl=1.
+- A/B, no effect: RHI.SyncIntervalOgl 0, OpenGL.UseMapBuffer 0 (first +2.5 did not reproduce over 14
+  pairs), async tick dispatch/end-of-frame + forced parallel anim (slightly worse), OpenGL
+  .UseStagingBuffer 0 (worse), loader + all mods vs none (no difference), MuMuVMMHeadless High priority.
+  MuMu already pins its VM process to the P-cores (affinity 0xFF).
+- mods/perf (libperf.so): reads/writes any int/float/bool cvar by name via
+  FConsoleManager::FindConsoleVariable + vtable slots matched against the exported
+  FConsoleVariable*<T>::GetFloat/Set symbols; perf.ini `cvar = value` live, "-" restores. All "-"
+  by default. Not tested in a loaded map (dinos) — the remaining idea is throttling distant dinos'
+  tick/animation, which needs in-world measurement.
+- In a loaded map (The Island, standing still, 11 PrimalDinoCharacter in memory): freezing every dino
+  (actor, mesh, movement and AI controller ticks off) vs normal, 8 A/B pairs: 25.8 vs 25.1 FPS — no
+  gain, so throttling distant dinos cannot help. Host GPU 3D 30-45% in the world. FPS swings 18-32
+  even on a static view: the limit is the emulator's frame pipeline, not game-side CPU or GPU work.
+- The game already runs on the Vulkan RHI on MuMu (not GLES): the UE4 game thread calls vkCreateDevice
+  (goldfish_vulkan "Detected Unreal Engine game", vulkan.ranchu.so loaded) and the process has an
+  RHIThread, which UE 4.17 only creates for Vulkan. So the OpenGL.* / RHI.SyncIntervalOgl A/B tests above
+  could not have had an effect. GameUserSettings.ini lives in /data/data/<pkg>/files/ShooterGame/Saved/
+  Config/Android/ (internal storage, root only), not on /sdcard.
+- vCPU count, main menu, on AC, 60 s windows (SurfaceFlinger --latency on the BLAST layer): 6 vCPU
+  33.8/30.8/26.7; 12 vCPU (max, = all host threads) 30.6/27.0/27.4/25.1 after warm-up; 6 vCPU again
+  24.6/25.1/24.3/17.6 (redwood scene). No gain from more cores; the menu flythrough cycles beach/snow/
+  redwoods and the scene changes FPS more than the setting does. Left at 6 vCPU.
+
+## v1.0 work (2026-11-29) — mod folders + pak mounting
+- Mods are folders with mod.json (see mods/MANIFEST.md); resolver verified on MuMu: missing dep,
+  version mismatch, loader version, duplicate id, two separate cycles reported separately, optional
+  dep, dependent unloaded before / reloaded after its dependency, folder removal, config.ini edits do
+  not reload, panel ON/OFF, old ArkMods/<id>.ini + mods.ini keys migrated.
+- adb push cannot create sub-folders under Android/data on Android 12 (secure_mkdirs: chown EPERM):
+  deploy.sh pushes to /data/local/tmp and `cp -r` from there (shell can).
+- Game paks: OBB = stored zip; main obb holds pakchunk0-Android.pak (34285 files, mount ../../../),
+  patch obb pakchunk1-Android.pak (23609 files, mount ../../../ShooterGame/Content/PrimalEarth/).
+  Pak version 4, index NOT encrypted, entries zlib (64 KB blocks) or stored, none encrypted, no .sig
+  files; cooked as .uasset + .uexp (+ .ubulk). In-data entry header = index entry with Offset 0;
+  v4 block offsets are absolute; SHA1 over the stored (compressed) bytes. tools/pak.py reads
+  (also straight from an .obb) and writes this format (verified byte layout against the game's).
+- Mounting: FPlatformFileManager::Get() -> FindPlatformFile(L"PakFile") -> FPakPlatformFile::Mount(
+  file, order, mountpoint|null). The engine's Android file layer only opens paths relative to
+  /data/data/<pkg>/files (leading "/" and every "../" are dropped: absolute /sdcard paths and
+  "../../../../sdcard/..." both fail) -> the loader copies mod paks to files/arkml_paks/<id>/ (only
+  when size/mtime differ) and mounts "../../../arkml_paks/<id>/x.pak" at order 1000 + manifest order.
+  Unsigned paks mount fine (no signing check in this build).
+- Verified: a pak with copies of game assets under a NEW path (/Game/Mods/PakTest/...) loads:
+  DinoColorSet_Galli_C and Dodo_Character_BP_C (BlueprintGeneratedClass) from the mod pak; the Dodo
+  copy spawns in M_TheIsland and walks around (AI, mesh, status component OK). Cooked packages do
+  not store their own path in a way that breaks loading from another path. Pak hot reload
+  (unmount -> copy -> mount) works. Classes loaded in the main menu are GC'd on map travel unless
+  referenced: load them when needed.
+- Creating NEW blueprint logic still needs the UE 4.17 editor (cook for Android, project named
+  ShooterGame); without it: copies of game assets with edited properties (next: uasset/uexp editor).
+
+## AngelScript host (2026-11-29)
+- AngelScript 2.39.0 vendored in loader/angelscript (zlib). One change: ConfigError() honours
+  `asSoftConfigErrors` so a failed on-demand registration does not poison the engine (AS otherwise
+  sets configFailed and refuses every later build). Native calling convention works on arm64 under
+  houdini (AS_ARM64): FString returned by value (x8), float/int/bool/handle args verified.
+- One engine, one module per mod (name = mod id). Entry points by name: OnLoad(), OnUnload(),
+  OnTick(float). CScriptBuilder for #include (must stay inside the mod folder) and #pragma.
+  Line callback aborts a call after 5 s (endless loop -> "aborted", game continues). Exceptions are
+  logged with a call stack (file:line:col), rate-limited to 1/s per script.
+- Game types from reflection, registered on demand: the host tokenizes the script files; type
+  names (C++ style: A/U prefix for classes, F for structs, enums as-is) and member names that occur
+  as identifiers are registered (members of every registered type are filtered by the token set,
+  inherited ones included; member types get registered too, until stable). 4377 types known in the
+  main menu; a script naming ~10 types compiles in ~120 ms.
+  - classes: asOBJ_REF|asOBJ_NOCOUNT (raw pointers). Core methods on all: GetName, GetPathName,
+    GetClass, GetOuter, IsA, IsValid, GetAddress; `X::StaticClass()` (a namespace may share the
+    name of a type: works). Casts: opImplCast to registered ancestors, checked opCast to descendants.
+  - numeric / native bool / struct / FString / FName / FText fields: RegisterObjectProperty at the
+    offset (direct). Object, weak, bitfield-bool, enum, fixed-array (indexed accessor) and TArray
+    (TArray<T>@ view: Num, [i], Add, RemoveAt, Empty) fields via generic accessors (validity checked).
+  - UFunctions: generic thunk, parameter block from UStruct::InitializeStruct / DestroyStruct
+    (exported), ProcessEvent via dispatch::CallOriginal (bypasses hooks, like the C API). Out params
+    -> &out, arrays -> array<T> (&in / &out / return). Static functions on the CDO
+    (/Script/Pkg.Default__Class), registered in namespace <Class>.
+  - structs: value types with UScriptStruct::InitializeStruct / CopyScriptStruct / DestroyStruct;
+    size = PropertiesSize aligned to MinAlignment (UStruct+0x44; FVector 12, FTransform 48).
+    FVector/FRotator/FVector2D/FLinearColor/FVector4 get constructors, + - * / and Size/ToString.
+- Native calls: `#pragma native "decl" "mangled symbol"` binds any exported engine function
+  (asCALL_CDECL / asCALL_CDECL_OBJFIRST for "Type::Method"). Verified: APrimalCharacter::IsAlive,
+  GetMaxHealth, AActor::GetDistanceTo(const AActor*), FMath::ClampAngle, FormatIntToHumanReadable.
+- Native mods get the engine through api->script_engine(); their registrations go into a config
+  group per library (removed on unload).
+- Verified in game: field chains (pawn.CharacterMovement.MaxWalkSpeed), static array
+  (CurrentStatusValues[0]), K2_GetActorLocation -> FVector, UGameplayStatics::GetAllActorsOfClass out
+  array, Tags.Add/RemoveAt, enum compare (MovementMode == MOVE_Walking), SpawnActor + SetActorScale3D
+  (giant dodo), FString field write (TamedName), pre-hook on Actor.ReceiveTick with
+  Params.GetFloat("DeltaSeconds"), OnNewObject, hot reload with OnUnload, import between mods,
+  compile errors with file:line:col, 5 s abort. Character.OnLanded is not delivered via ProcessEvent.
+
+## UI as a mod, Lua removed (2026-11-29)
+- arkml.ui (mods/arkml_ui) = former ui.cpp/umg.cpp + shim (dispatch/hook/log -> ArkModAPI, mods:: ->
+  "loader" service). It uses inline hooks, so it cannot be unloaded live. Provides "arkml.ui"; the
+  loader forwards ArkModAPI ui_* / on_draw / on_touch to it. UI:: for scripts registered through
+  api->script_engine() (config group of the library). Verified: panel lists C / script mods with
+  toggles, windows, SETTINGS; script window controls (Label/Button/Check/Number) call back; HUD
+  drawing from UI::OnDraw; script hot reload releases its callbacks.
+- A mod library cannot call AngelScript's global functions (asGetActiveContext...): they live
+  hidden in the loader; only the virtual interfaces work. Script-side owner comes from the
+  "loader" service (script_owner), calls through script_call.
+- Lua 5.4 removed (loader/lua, lua_runtime). spawner / teleport / rates / example and the template
+  are AngelScript now. Verified in game: Spawner (APrimalDinoCharacter::SpawnDino static with 14
+  params -> "Raptor - Lvl 30: 480/480"; UPrimalItem::AddNewItem 100 metal ingot), Teleport (save /
+  go, point migrated from the old teleport.ini), Rates (XP 1 -> 3, taming 2.5 -> 5 via
+  ark::FieldAddress + mem::ReadFloat/WriteFloat; restored by OnUnload).
+- The respawn screen's buttons need a press of ~250 ms (adb `input tap` is too short).
+- OPEN: one SIGSEGV on the game thread (pc in houdini's translation cache, no ARM backtrace) at
+  17:20:23, ~2 s after a script mod loaded, while churning mod folders in the world (Teleport
+  window open, player had died and respawned before). Not reproduced by the same sequence nor by
+  83 hot reloads of 5 script mods in the world afterwards.
+
+## Mod assets without the editor (2026-11-29)
+- tools/uasset.py reads / edits cooked 4.17 packages: they are "unversioned" (FileVersionUE4 = 0 ->
+  4.17 = 513), legacy -7, no custom versions. Name map entries carry two hashes: low = FCrc::
+  Strihash_DEPRECATED (MSB-first CRC table, uppercased), high = FCrc::StrCrc32 over 4-byte chars
+  (verified against all stored names). Adding a name shifts every summary offset field, the total
+  header size, BulkDataStartOffset and every export SerialOffset; adding a tag grows the export's
+  SerialSize and shifts later exports. New tags go before the export's "None" terminator.
+- Dodo_Character_BP: CDO Default__Dodo_Character_BP_C, component templates CollisionCylinder,
+  CharMoveComp (MaxWalkSpeed 65), CharacterMesh0. MaxWalkSpeed 65 -> 400 in a copy under
+  /Game/Mods/TurboDodo/ -> spawned instances walk at 400 (normal dodos 65). RelativeScale3D on the
+  capsule template does NOT stick: ARK scales dinos itself at spawn (Dodo Scale / GetAdultScale3D).
+- mods/turbo_dodo = pak + script + manifest; its pak is built from the user's own game files by
+  tools/make_turbo_dodo.py (game assets are never committed; *.pak ignored). Removing the mod
+  unmounts the pak and deletes its copy in files/arkml_paks.

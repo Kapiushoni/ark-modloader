@@ -1,0 +1,16 @@
+{
+  "id": "perf",
+  "name": "Perf",
+  "version": "1.0.0",
+  "description": "Engine console variables, set from config.ini while the game runs.",
+  "authors": [
+    "ArkModLoader"
+  ],
+  "loader": ">=1.0",
+  "dependencies": {
+    "arkml.ui": "^1.0"
+  },
+  "native": [
+    "lib/arm64/libperf.so"
+  ]
+}

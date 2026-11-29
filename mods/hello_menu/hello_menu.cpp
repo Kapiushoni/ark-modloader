@@ -1,5 +1,5 @@
 // Example mod: renames the main-menu "PLAY ARK" button.
-// Setting (ArkMods/hello_menu.ini): button_text — edit it while the game runs.
+// Setting (hello_menu/config.ini): button_text — edit it while the game runs.
 // On unload the original text is restored.
 #include <arkmod.h>
 

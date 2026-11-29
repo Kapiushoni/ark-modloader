@@ -1,0 +1,9 @@
+{
+  "id": "arkml.ui",
+  "name": "ArkModLoader UI",
+  "version": "1.0.0",
+  "description": "In-game MODS panel, mod windows, SETTINGS and HUD drawing (UI:: for scripts).",
+  "authors": ["ArkModLoader"],
+  "loader": ">=1.0",
+  "native": ["lib/arm64/libarkml_ui.so"]
+}

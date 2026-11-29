@@ -2,7 +2,7 @@
 // (Fly, God mode, Infinite stats, Speed). While flying, big UP / DOWN buttons appear:
 //   short tap  -> keep rising / descending until tapped again (or the other button)
 //   long press -> move only while held
-// Settings (ArkMods/cheat_menu.ini): fly_speed, vertical_speed, speed_multiplier.
+// Settings (cheat_menu/config.ini): fly_speed, vertical_speed, speed_multiplier.
 // No inline hooks, so the mod can be switched off / hot-reloaded at any time.
 #include <arkmod.h>
 

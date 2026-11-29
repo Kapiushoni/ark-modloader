@@ -1,11 +1,13 @@
 # ArkModLoader installer for ARK Mobile 2.0.29 on the MuMu emulator (Windows).
 #   install.bat            - install / update the loader and the bundled mods
 #   install.bat -Xapk F    - also install the game from an .xapk first
+#   install.bat -Instance N - target MuMu instance N (otherwise the running one, or asked)
 #   uninstall.bat          - restore the original game files (ArkMods folder is kept)
 param(
     [switch]$Uninstall,
     [string]$Xapk = "",
-    [switch]$NoLaunch
+    [switch]$NoLaunch,
+    [string]$Instance = ""                           # MuMu instance index; asked if ambiguous
 )
 
 $ErrorActionPreference = "Stop"
@@ -41,7 +43,28 @@ function Find-MuMu {
     return $null
 }
 
-function MuMu-Info($mgr) { (& $mgr info -v 0 2>$null | Out-String | ConvertFrom-Json) }
+function MuMu-Instances($mgr) {
+    # `info -v all` returns {"0": {...}, "1": {...}}; older builds may return a single object.
+    $j = & $mgr info -v all 2>$null | Out-String | ConvertFrom-Json
+    if (-not $j) { return @() }
+    if ($null -ne $j.index) { return @($j) }
+    return @($j.PSObject.Properties | ForEach-Object { $_.Value } | Where-Object { $null -ne $_.index } |
+        Sort-Object { [int]$_.index })
+}
+function MuMu-Info($mgr, $idx) { MuMu-Instances $mgr | Where-Object { "$($_.index)" -eq "$idx" } | Select-Object -First 1 }
+function Pick-Instance($list, $prompt) {
+    Say $prompt "Yellow"
+    foreach ($x in $list) {
+        $st = if ($x.is_android_started) { "запущен" } else { "выключен" }
+        Say "    [$($x.index)] $($x.name) ($st)"
+    }
+    $ids = $list | ForEach-Object { "$($_.index)" }
+    while ($true) {
+        $a = (Read-Host "  Номер инстанса").Trim()
+        if ($ids -contains $a) { return $a }
+        Say "  Нет такого номера." "Red"
+    }
+}
 
 $script:Serial = ""
 function Adb {
@@ -63,15 +86,29 @@ if (-not $mumu -or -not $mumu.Adb) { Fail "MuMu Player не найден. Уст
 $script:AdbExe = $mumu.Adb
 Say "  $($mumu.Manager)"
 
-$info = MuMu-Info $mumu.Manager
+$all = @(MuMu-Instances $mumu.Manager)
+if ($all.Count -eq 0) { Fail "MuMuManager не вернул список эмуляторов. Создайте эмулятор в MuMu Multi-Instance и запустите установщик снова." }
+if ($Instance -ne "") {
+    if (-not ($all | Where-Object { "$($_.index)" -eq $Instance })) { Fail "Инстанса MuMu с номером $Instance нет." }
+    $idx = $Instance
+} else {
+    $running = @($all | Where-Object { $_.is_android_started })
+    if ($running.Count -eq 1)     { $idx = "$($running[0].index)" }
+    elseif ($running.Count -gt 1) { $idx = Pick-Instance $running "  Запущено несколько эмуляторов MuMu, куда ставить?" }
+    elseif ($all.Count -eq 1)     { $idx = "$($all[0].index)" }
+    else                          { $idx = Pick-Instance $all "  Ни один эмулятор MuMu не запущен. Какой запустить?" }
+}
+$info = MuMu-Info $mumu.Manager $idx
+Say "  инстанс [$idx] $($info.name)"
 if (-not $info.is_android_started) {
     Say "  Эмулятор выключен — запускаю..."
-    & $mumu.Manager control -v 0 launch | Out-Null
-    for ($i = 0; $i -lt 60; $i++) { Start-Sleep 3; $info = MuMu-Info $mumu.Manager; if ($info.is_android_started) { break } }
+    & $mumu.Manager control -v $idx launch | Out-Null
+    for ($i = 0; $i -lt 60; $i++) { Start-Sleep 3; $info = MuMu-Info $mumu.Manager $idx; if ($info.is_android_started) { break } }
     if (-not $info.is_android_started) { Fail "MuMu не запустился за 3 минуты." }
     Start-Sleep 8
 }
-$port = if ($info.adb_port) { $info.adb_port } else { 16384 }
+# MuMu 12 gives instance N the adb port 16384 + 32*N.
+$port = if ($info.adb_port) { $info.adb_port } else { 16384 + 32 * [int]$idx }
 $script:Serial = "127.0.0.1:$port"
 for ($i = 0; $i -lt 10; $i++) {
     $c = & $script:AdbExe connect $script:Serial 2>&1 | Out-String
@@ -231,10 +268,18 @@ try {
 
     Step "Копирую моды"
     Adb shell mkdir -p $ModsDir | Out-Null
-    foreach ($m in Get-ChildItem (Join-Path $Root "mods") -File) {
-        Adb push $m.FullName "$ModsDir/$($m.Name)" | Out-Null
-        Say "  $($m.Name)"
+    # Моды версий 0.x лежали отдельными файлами прямо в ArkMods: теперь это папки.
+    Adb shell "cd $ModsDir && rm -f libhello_menu.so libcheat_menu.so lua_example.lua spawner.lua teleport.lua rates.lua" | Out-Null
+    # adb push не умеет создавать подпапки в Android/data (Android 11+): через /data/local/tmp.
+    Adb shell "rm -rf /data/local/tmp/arkml_mods" | Out-Null
+    Adb push (Join-Path $Root "mods") /data/local/tmp/arkml_mods | Out-Null
+    foreach ($m in Get-ChildItem (Join-Path $Root "mods") -Directory) {
+        $id = $m.Name
+        # Файлы мода заменяются, настройки (*.ini) остаются.
+        Adb shell "mkdir -p $ModsDir/$id && cd $ModsDir/$id && find . -type f ! -name '*.ini' -delete && cp -r /data/local/tmp/arkml_mods/$id/. $ModsDir/$id/" | Out-Null
+        Say "  $id"
     }
+    Adb shell "rm -rf /data/local/tmp/arkml_mods" | Out-Null
 } finally { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }
 
 if ($NoLaunch) { Say "`nГотово." "Green"; exit 0 }
@@ -256,7 +301,7 @@ if (-not $ok) {
     Fail "Загрузчик не отозвался. Лог выше; удалить: uninstall.bat"
 }
 foreach ($l in ($log -split "`n")) {
-    if ($l -match "ArkModLoader \d|loaded (lua )?mod|ERROR") { Say ("  " + ($l -replace "^.*ArkModLoader: ", "")) }
+    if ($l -match "ArkModLoader \d|loaded '|not loaded|ERROR") { Say ("  " + ($l -replace "^.*ArkModLoader: ", "")) }
 }
 Say "`nГотово! В главном меню под EXIT появится пункт MODS, в игре — кнопка MODS сверху по центру." "Green"
 Say "Моды и их настройки: $ModsDir   (лог: loader.log)"

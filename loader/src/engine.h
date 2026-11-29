@@ -13,6 +13,7 @@ using ue4::TCHAR;
 using ue4::UObject;
 
 bool Init(void* libue4, const elfsym::Image* image = nullptr);  // resolve symbols (libUE4 handle, or its ELF image)
+bool InitWithResolver(void* (*sym)(const char*));               // in a mod: symbols through api->find_symbol
 bool Ready();                     // names + objects populated
 void* Sym(const char* name);
 

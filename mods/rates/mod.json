@@ -1,0 +1,14 @@
+{
+  "id": "rates",
+  "name": "Rates",
+  "version": "1.0.0",
+  "description": "Multiplies XP, harvesting, taming and other game rates.",
+  "authors": [
+    "ArkModLoader"
+  ],
+  "loader": ">=1.0",
+  "dependencies": {
+    "arkml.ui": "^1.0"
+  },
+  "scripts": "main.as"
+}

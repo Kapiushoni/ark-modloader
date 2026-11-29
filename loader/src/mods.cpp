@@ -1,6 +1,7 @@
 #include "mods.h"
 
 #include <dirent.h>
+#include <errno.h>
 #include <dlfcn.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -11,16 +12,24 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 
 #include "dispatch.h"
 #include "events.h"
 #include "engine.h"
 #include "hook.h"
 #include "log.h"
-#include "lua_runtime.h"
+#include "arkml_services.h"
+#include "i18n.h"
+#include "manifest.h"
+#include "pak.h"
+#include "sdk.h"
+#include "script/host.h"
+#include <angelscript.h>
 #include "ui.h"
 
 namespace mods {
@@ -29,6 +38,7 @@ namespace {
 using engine::UObject;
 
 std::string gModsDir, gCacheDir;
+manifest::Version gLoaderVersion;
 
 // ------------------------------------------------------------------ per-mod settings file
 struct Config {
@@ -85,36 +95,70 @@ void Refresh(Config& c) {
 }
 
 // ------------------------------------------------------------------ registry
-struct Mod {
-    std::string file;              // libfoo.so or foo.lua
-    bool lua = false;
-    luart::Script* script = nullptr;
-    std::string id;                // foo
-    std::string name;              // ArkMod_Name() or id
-    bool enabled = true;           // user's choice
-    bool loaded = false;
-    bool pending = false;          // an operation is queued on the game thread
-    bool usesInlineHooks = false;  // cannot be unloaded at runtime
-    std::string note;
-    time_t mtime = 0;              // of the file version that is loaded / failed
-    off_t size = 0;
-    int generation = 0;
-    const void* base = nullptr;    // module base while loaded (= owner of its registrations)
+struct Range { float min, max, step; };
+
+// A mod is a folder ArkMods/<folder>/ with a mod.json. While loaded it has one or more parts;
+// each part has its own owner token (library base address / script object) that everything it
+// registers through the API is attributed to.
+struct Part {
+    enum Kind { Pak, Native, Script } kind;
+    std::string file;              // relative to the mod folder
+    const void* owner = nullptr;
+    script::Script* as = nullptr;
     void (*shutdown)() = nullptr;
+    bool inlineHooks = false;      // cannot be unloaded at runtime
+    std::string group;             // native: AngelScript config group of its registrations
+};
+
+struct Mod {
+    std::string folder;            // ArkMods/<folder>
+    std::string dir;               // full path
+    bool present = true;           // folder still exists
+    uint64_t stamp = 0;            // fingerprint of the folder's files (settings files left out)
+    uint64_t loadedStamp = 0;      // fingerprint of what is loaded
+    uint64_t failedStamp = 0;      // last version that failed to load (retried when it changes)
+    bool manifestOk = false;
+    std::string manifestError;
+    manifest::Manifest man;
+    std::string id;                // man.id, or the folder name while the manifest is broken
+    std::string name;
+    bool enabled = true;           // user's choice (mods.ini)
+    bool loaded = false;
+    bool restartNeeded = false;    // a change could not be applied live (inline hooks)
+    std::string note;              // shown in the MODS panel
+    int generation = 0;
+    std::vector<Part> parts;
     Config cfg;
-    std::map<std::string, ui::Setting> ranges;  // declared ranges of numeric settings (per load)
+    std::map<std::string, Range> ranges;  // declared ranges of numeric settings (per load)
+
+    bool Owns(const void* owner) const {
+        if (!owner) return false;
+        for (const Part& p : parts) if (p.owner == owner) return true;
+        return false;
+    }
+    bool InlineHooks() const {
+        for (const Part& p : parts) if (p.inlineHooks) return true;
+        return false;
+    }
 };
 
 std::recursive_mutex gMu;
-std::vector<std::unique_ptr<Mod>> gMods;
+std::vector<std::unique_ptr<Mod>> gMods;     // in folder order
+std::vector<Mod*> gLoadOrder;                // loaded mods, in the order they were loaded
+bool gSyncQueued = false;
 
-Mod* ByFile(const std::string& file) {
-    for (auto& m : gMods) if (m->file == file) return m.get();
+Mod* ByFolder(const std::string& folder) {
+    for (auto& m : gMods) if (m->folder == folder) return m.get();
     return nullptr;
 }
-Mod* ByBase(const void* base) {
-    if (!base) return nullptr;
-    for (auto& m : gMods) if (m->loaded && m->base == base) return m.get();
+Mod* ByOwner(const void* owner) {
+    if (!owner) return nullptr;
+    for (auto& m : gMods) if (m->loaded && m->Owns(owner)) return m.get();
+    return nullptr;
+}
+Part* PartByOwner(const void* owner) {
+    for (auto& m : gMods)
+        for (Part& p : m->parts) if (p.owner == owner) return &p;
     return nullptr;
 }
 
@@ -128,11 +172,41 @@ bool EndsWith(const std::string& s, const char* suf) {
     return s.size() > n && s.compare(s.size() - n, n, suf) == 0;
 }
 
-std::string IdOf(const std::string& file) {
-    if (EndsWith(file, ".lua")) return file.substr(0, file.size() - 4);
-    std::string id = file.substr(0, file.size() - 3);  // drop .so
-    if (id.compare(0, 3, "lib") == 0) id = id.substr(3);
-    return id;
+// ------------------------------------------------------------------ folder fingerprint
+// Hash of (relative path, size, mtime) of every file in the folder. Settings (*.ini) and logs
+// are left out: mods read and write them while running, which must not trigger a reload.
+void Fnv(uint64_t& h, const void* data, size_t n) {
+    auto p = static_cast<const uint8_t*>(data);
+    for (size_t i = 0; i < n; ++i) h = (h ^ p[i]) * 0x100000001b3ull;
+}
+
+void Walk(const std::string& dir, const std::string& rel, int depth, uint64_t& h, int& files) {
+    if (depth > 6 || files > 2000) return;
+    DIR* d = opendir(dir.c_str());
+    if (!d) return;
+    std::vector<std::string> names;
+    while (dirent* e = readdir(d))
+        if (e->d_name[0] != '.') names.push_back(e->d_name);
+    closedir(d);
+    std::sort(names.begin(), names.end());  // readdir order is not stable
+    for (const std::string& n : names) {
+        std::string full = dir + "/" + n, r = rel.empty() ? n : rel + "/" + n;
+        struct stat st{};
+        if (stat(full.c_str(), &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) { Walk(full, r, depth + 1, h, files); continue; }
+        if (EndsWith(n, ".ini") || EndsWith(n, ".log")) continue;
+        ++files;
+        Fnv(h, r.data(), r.size() + 1);
+        int64_t meta[2] = {static_cast<int64_t>(st.st_size), static_cast<int64_t>(st.st_mtime)};
+        Fnv(h, meta, sizeof meta);
+    }
+}
+
+uint64_t Fingerprint(const std::string& dir) {
+    uint64_t h = 0xcbf29ce484222325ull;
+    int files = 0;
+    Walk(dir, "", 0, h, files);
+    return h | 1;  // never 0 (0 = "nothing loaded / failed")
 }
 
 // ------------------------------------------------------------------ mods.ini (enable state)
@@ -140,7 +214,9 @@ std::string EnablePath() { return gModsDir + "/mods.ini"; }
 
 void SaveEnabled() {
     std::map<std::string, std::string> kv = ReadIni(EnablePath());
-    for (auto& m : gMods) kv[m->file] = m->enabled ? "1" : "0";
+    for (auto it = kv.begin(); it != kv.end();)  // keys of single-file mods (before 1.0)
+        it = EndsWith(it->first, ".so") || EndsWith(it->first, ".lua") ? kv.erase(it) : std::next(it);
+    for (auto& m : gMods) kv[m->id] = m->enabled ? "1" : "0";
     if (FILE* f = fopen(EnablePath().c_str(), "w")) {
         fputs("# ArkModLoader: 1 = mod enabled, 0 = disabled (also switchable in the in-game MODS panel)\n", f);
         for (auto& [k, v] : kv) fprintf(f, "%s = %s\n", k.c_str(), v.c_str());
@@ -148,9 +224,18 @@ void SaveEnabled() {
     }
 }
 
+// ------------------------------------------------------------------ services
+struct ServiceEntry { const void* ptr; const void* owner; };
+std::map<std::string, ServiceEntry> gServices;
+
+void RemoveServices(const void* owner) {
+    for (auto it = gServices.begin(); it != gServices.end();)
+        it = it->second.owner == owner ? gServices.erase(it) : std::next(it);
+}
+
 // ------------------------------------------------------------------ API attribution
 // Functions below are called from mod code; the caller's module identifies the mod.
-#define CALLER_MOD() ByBase(OwnerOf(__builtin_return_address(0)))
+#define CALLER_MOD() ByOwner(OwnerOf(__builtin_return_address(0)))
 
 const char* ConfigLookup(Mod* m, const char* key, const std::string& def) {
     static const char* kEmpty = "";
@@ -201,7 +286,7 @@ void ConfigWrite(Mod* m, const std::string& key, const std::string& value) {
 
 void DeclareRange(Mod* m, const std::string& key, float min, float max, float step) {
     if (!m || !(max >= min)) return;
-    m->ranges[key] = ui::Setting{key, "", true, min, max, step > 0 ? step : 0};
+    m->ranges[key] = Range{min, max, step > 0 ? step : 0};
 }
 
 __attribute__((noinline)) const char* ApiConfigString(const char* key, const char* def) {
@@ -240,6 +325,26 @@ __attribute__((noinline)) void ApiConfigSet(const char* key, const char* value) 
 
 __attribute__((noinline)) int ApiUiWindow(const char* title) {
     return ui::NewWindow(title, OwnerOf(__builtin_return_address(0)));
+}
+
+__attribute__((noinline)) void ApiProvideService(const char* name, const void* service) {
+    std::lock_guard<std::recursive_mutex> l(gMu);
+    if (!name || !*name) return;
+    const void* owner = OwnerOf(__builtin_return_address(0));
+    auto it = gServices.find(name);
+    if (it != gServices.end() && it->second.owner != owner && service) {
+        LOGE("service \"%s\" is already provided by another mod", name);
+        return;
+    }
+    if (service) gServices[name] = ServiceEntry{service, owner};
+    else gServices.erase(name);
+    LOG("service \"%s\" %s", name, service ? "provided" : "withdrawn");
+}
+
+__attribute__((noinline)) const char* ApiModDir() {
+    std::lock_guard<std::recursive_mutex> l(gMu);
+    Mod* m = CALLER_MOD();
+    return m ? m->dir.c_str() : gModsDir.c_str();
 }
 
 void ApiLog(const char* fmt, ...) {
@@ -295,7 +400,7 @@ ArkModAPI MakeApi() {
     a.inline_hook = [](void* target, void* repl) -> void* {
         {
             std::lock_guard<std::recursive_mutex> l(gMu);
-            if (Mod* m = ByBase(OwnerOf(repl))) m->usesInlineHooks = true;
+            if (Part* p = PartByOwner(OwnerOf(repl))) p->inlineHooks = true;
         }
         const char* err = "?";
         void* orig = hook::InlineHook(target, repl, &err);
@@ -337,6 +442,11 @@ ArkModAPI MakeApi() {
     a.ui_set_text = ui::SetText;
     a.ui_show = ui::ShowWindow;
     a.ui_visible = [](int w) { return ui::WindowVisible(w) ? 1 : 0; };
+    // v4
+    a.mod_dir = ApiModDir;
+    a.script_engine = []() -> void* { return script::Init() ? script::Engine() : nullptr; };
+    a.provide_service = ApiProvideService;
+    a.get_service = [](const char* name) { return Service(name); };
     return a;
 }
 
@@ -350,159 +460,389 @@ bool CopyFile(const std::string& from, const std::string& to) {
     if (!out) { fclose(in); return false; }
     char buf[64 * 1024];
     size_t n;
-    while ((n = fread(buf, 1, sizeof buf, in)) > 0) fwrite(buf, 1, n, out);
+    bool ok = true;
+    while ((n = fread(buf, 1, sizeof buf, in)) > 0) ok &= fwrite(buf, 1, n, out) == n;
     fclose(in);
-    fclose(out);
+    ok &= fclose(out) == 0;
     chmod(to.c_str(), 0700);
+    return ok;
+}
+
+void DropRegistrations(const void* owner) {
+    dispatch::RemoveOwner(owner);
+    ui::RemoveOwner(owner);
+    events::RemoveOwner(owner);
+    std::lock_guard<std::recursive_mutex> l(gMu);
+    RemoveServices(owner);
+}
+
+// Undoes the mod's parts (newest first). Returns false if one of them cannot be unloaded live.
+bool UnloadParts(Mod& m) {
+    if (m.InlineHooks()) return false;
+    for (auto it = m.parts.rbegin(); it != m.parts.rend(); ++it) {
+        Part& p = *it;
+        if (p.kind == Part::Pak) {
+            // Objects already loaded from it stay in memory; new loads no longer see its files.
+            if (!pak::Unmount(m.dir + "/" + p.file, m.id)) LOGE("  %s: unmounting %s failed", m.id.c_str(), p.file.c_str());
+        } else if (p.kind == Part::Script) {
+            script::Unload(p.as);     // runs OnUnload(), drops registrations, discards the module
+        } else {
+            if (p.shutdown) p.shutdown();
+            DropRegistrations(p.owner);
+            if (asIScriptEngine* se = script::Engine(); se && !p.group.empty()) {
+                int r = se->RemoveConfigGroup(p.group.c_str());
+                if (r < 0 && r != asINVALID_ARG) LOGE("  %s: script registrations still in use (%d)", p.file.c_str(), r);
+            }
+            // The library stays mapped (no dlclose): a callback might still be on another
+            // thread's stack. The next load uses a fresh copy, so this only costs memory.
+        }
+    }
+    m.parts.clear();
     return true;
 }
 
-void Load(Mod& m) {
-    struct stat st{};
-    std::string src = gModsDir + "/" + m.file;
-    if (stat(src.c_str(), &st) != 0) return;
-    m.mtime = st.st_mtime;
-    m.size = st.st_size;
+bool LoadNative(Mod& m, const std::string& rel, std::string* err) {
+    std::string src = m.dir + "/" + rel;
+    // Copy to app-private storage (no exec from /sdcard) under a new name per load, so a changed
+    // file is really loaded again instead of returning the cached handle. The counter is
+    // process-wide: a cache path must never be reused while an older copy (never dlclose'd) is
+    // still mapped, or we would overwrite live code.
+    static int sCopies = 0;
+    std::string base = rel.substr(rel.rfind('/') + 1);
+    std::string dst = gCacheDir + "/" + m.id + "." + std::to_string(++sCopies) + "." + base;
+    if (!CopyFile(src, dst)) { *err = rel + ": cannot read the file"; return false; }
+    void* h = dlopen(dst.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!h) { *err = rel + ": " + dlerror(); return false; }
+    auto init = reinterpret_cast<int (*)(const ArkModAPI*)>(dlsym(h, "ArkMod_Init"));
+    Part p{Part::Native, rel};
+    p.shutdown = reinterpret_cast<void (*)()>(dlsym(h, "ArkMod_Shutdown"));
+    Dl_info info{};
+    void* any = init ? reinterpret_cast<void*>(init) : dlsym(h, "ArkMod_Name");
+    // A library without ArkMod_Init is a plain helper (loaded for other libraries of the mod).
+    p.owner = any && dladdr(any, &info) ? info.dli_fbase : h;
+    p.group = m.id + "/" + rel;
+    m.parts.push_back(p);  // before Init, so config/toggle calls made from Init resolve to this mod
+    if (!init) {
+        LOG("  %s: library loaded (no ArkMod_Init)", rel.c_str());
+        return true;
+    }
+    // Script registrations made by the library go into its own config group (removed on unload).
+    asIScriptEngine* se = script::Init() ? script::Engine() : nullptr;
+    if (se) se->BeginConfigGroup(p.group.c_str());
+    int rc = init(&gApi);
+    if (se) se->EndConfigGroup();
+    if (rc != 0) {
+        *err = rel + ": ArkMod_Init returned " + std::to_string(rc);
+        return false;
+    }
+    return true;
+}
+
+
+bool LoadScript(Mod& m, const std::string& rel, std::string* err) {
+    script::Host host;
+    host.modId = m.id;
+    host.modDir = m.dir;
+    Mod* mp = &m;
+    host.config = [mp](const std::string& key, const std::string& def) {
+        std::lock_guard<std::recursive_mutex> l(gMu);
+        return std::string(ConfigLookup(mp, key.c_str(), def));
+    };
+    host.save = [mp](const std::string& key, const std::string& value) {
+        std::lock_guard<std::recursive_mutex> l(gMu);
+        ConfigWrite(mp, key, value);
+    };
+    host.range = [mp](const std::string& key, float mn, float mx, float step) {
+        std::lock_guard<std::recursive_mutex> l(gMu);
+        DeclareRange(mp, key, mn, mx, step);
+    };
+    Part p{Part::Script, rel};
+    m.parts.push_back(p);  // before running OnLoad(), so its registrations resolve to this mod
+    std::string e;
+    script::Script* s = script::Load(m.dir + "/" + rel, host, &e);
+    if (!s) {
+        m.parts.pop_back();
+        *err = rel + ": " + e;
+        return false;
+    }
+    m.parts.back().as = s;
+    m.parts.back().owner = s;
+    return true;
+}
+
+bool Load(Mod& m) {
+    ++m.generation;
     m.note.clear();
     m.ranges.clear();
-
-    if (m.lua) {
-        ++m.generation;
-        luart::Host host;
-        host.modsDir = gModsDir;
-        Mod* mp = &m;
-        host.config = [mp](const std::string& key, const std::string& def) {
-            std::lock_guard<std::recursive_mutex> l(gMu);
-            return std::string(ConfigLookup(mp, key.c_str(), def));
-        };
-        host.save = [mp](const std::string& key, const std::string& value) {
-            std::lock_guard<std::recursive_mutex> l(gMu);
-            ConfigWrite(mp, key, value);
-        };
-        host.range = [mp](const std::string& key, float mn, float mx, float step) {
-            std::lock_guard<std::recursive_mutex> l(gMu);
-            DeclareRange(mp, key, mn, mx, step);
-        };
-        std::string name, err;
-        m.script = luart::Load(src, m.id, host, &name, &err);
-        if (!m.script) {
-            m.note = "script error - see loader.log";
-            LOGE("lua mod %s failed: %s", m.file.c_str(), err.c_str());
-            return;
+    m.parts.clear();
+    m.loaded = true;  // registrations made while loading must resolve to this mod
+    std::string err;
+    bool ok = true;
+    for (const manifest::Pak& p : m.man.paks) {
+        std::string e;
+        if (!(ok = pak::Mount(m.dir + "/" + p.file, m.id, pak::kModBase + p.order, p.mount, &e))) {
+            err = p.file + ": " + e;
+            break;
         }
-        m.name = name;
-        m.base = m.script;
-        m.loaded = true;
-        LOG("loaded lua mod '%s' (%s, gen %d)", m.name.c_str(), m.file.c_str(), m.generation);
-        return;
+        m.parts.push_back(Part{Part::Pak, p.file});
+        LOG("  mounted %s (order %d%s%s)", p.file.c_str(), pak::kModBase + p.order, p.mount.empty() ? "" : ", at ",
+            p.mount.c_str());
     }
-
-    // Copy to app-private storage (no exec from /sdcard) under a new name per generation,
-    // so a changed file is really loaded again instead of returning the cached handle.
-    // The counter is process-wide: a cache path must never be reused while an older copy
-    // (never dlclose'd) is still mapped, or we would overwrite live code.
-    static int sCopies = 0;
-    ++m.generation;
-    std::string dst = gCacheDir + "/" + m.id + "." + std::to_string(++sCopies) + ".so";
-    if (!CopyFile(src, dst)) { m.note = "copy failed"; LOGE("%s: copy failed", m.file.c_str()); return; }
-    void* h = dlopen(dst.c_str(), RTLD_NOW | RTLD_LOCAL);
-    if (!h) { m.note = "failed to load - see loader.log"; LOGE("%s: dlopen failed: %s", m.file.c_str(), dlerror()); return; }
-    auto init = reinterpret_cast<int (*)(const ArkModAPI*)>(dlsym(h, "ArkMod_Init"));
-    auto name = reinterpret_cast<const char* (*)()>(dlsym(h, "ArkMod_Name"));
-    m.shutdown = reinterpret_cast<void (*)()>(dlsym(h, "ArkMod_Shutdown"));
-    if (!init) { m.note = "not a mod (no ArkMod_Init)"; LOGE("%s: no ArkMod_Init export", m.file.c_str()); return; }
-    m.name = name ? name() : m.id;
-    m.base = OwnerOf(reinterpret_cast<void*>(init));
-    m.loaded = true;  // before Init, so config/toggle calls made from Init resolve to this mod
-    m.usesInlineHooks = false;
-    int rc = init(&gApi);
-    if (rc != 0) {
-        dispatch::RemoveOwner(m.base);
-        ui::RemoveOwner(m.base);
-        events::RemoveOwner(m.base);
+    if (ok)
+        for (const std::string& lib : m.man.native)
+            if (!(ok = LoadNative(m, lib, &err))) break;
+    if (ok && !m.man.script.empty()) {
+        ok = LoadScript(m, m.man.script, &err);
+    }
+    if (!ok) {
+        LOGE("mod '%s' failed to load: %s", m.id.c_str(), err.c_str());
+        m.failedStamp = m.stamp;
+        m.note = "failed to load - see loader.log";
+        if (!UnloadParts(m)) {  // stays half-loaded until the game restarts
+            LOGE("  '%s' used inline hooks before failing: restart the game", m.id.c_str());
+            m.loadedStamp = m.stamp;
+            m.restartNeeded = true;
+            gLoadOrder.push_back(&m);
+            return false;
+        }
         m.loaded = false;
-        m.note = "init failed (" + std::to_string(rc) + ")";
-        LOGE("mod '%s' init returned %d", m.name.c_str(), rc);
-        return;
+        return false;
     }
-    LOG("loaded mod '%s' (%s, gen %d)%s", m.name.c_str(), m.file.c_str(), m.generation,
-        m.usesInlineHooks ? " [uses inline hooks: restart needed to unload]" : "");
+    m.loadedStamp = m.stamp;
+    m.failedStamp = 0;
+    gLoadOrder.push_back(&m);
+    LOG("loaded '%s' %s (%s/, gen %d)%s", m.name.c_str(), m.man.version.c_str(), m.folder.c_str(), m.generation,
+        m.InlineHooks() ? " [uses inline hooks: restart needed to unload]" : "");
+    return true;
 }
 
 // Returns false if the mod cannot be unloaded at runtime.
 bool Unload(Mod& m) {
     if (!m.loaded) return true;
-    if (m.usesInlineHooks) return false;
-    if (m.lua) {
-        luart::Unload(m.script);  // runs shutdown(), drops registrations, closes the state
-        m.script = nullptr;
-        m.loaded = false;
-        m.base = nullptr;
-        LOG("unloaded lua mod '%s'", m.name.c_str());
-        return true;
-    }
-    if (m.shutdown) m.shutdown();
-    dispatch::RemoveOwner(m.base);
-    ui::RemoveOwner(m.base);
-    events::RemoveOwner(m.base);
+    if (!UnloadParts(m)) return false;
     m.loaded = false;
-    m.base = nullptr;
-    // The library stays mapped (no dlclose): a callback might still be on another thread's
-    // stack. The next load uses a fresh copy, so this only costs a little memory.
-    LOG("unloaded mod '%s'", m.name.c_str());
+    m.loadedStamp = 0;
+    gLoadOrder.erase(std::remove(gLoadOrder.begin(), gLoadOrder.end(), &m), gLoadOrder.end());
+    LOG("unloaded '%s'", m.name.c_str());
     return true;
 }
 
-enum class Op { Load, Reload, Unload, Remove };
-struct Request { std::string file; Op op; };
+// ------------------------------------------------------------------ resolution
+// Decides which mods should run and in which order, then unloads / loads to get there.
+// Runs on the game thread whenever something changed.
 
-void RunRequest(void* p) {
-    if (luart::AnyBusy()) {  // we were reached from inside a script callback: try again later
-        dispatch::Post(RunRequest, p, nullptr);
-        return;
-    }
-    std::unique_ptr<Request> r(static_cast<Request*>(p));
-    std::lock_guard<std::recursive_mutex> l(gMu);
-    Mod* m = ByFile(r->file);
-    if (!m) return;
-    m->pending = false;
-    switch (r->op) {
-    case Op::Load:
-        if (!m->loaded && m->enabled) Load(*m);
-        break;
-    case Op::Reload:
-        if (Unload(*m)) {
-            LOG("reloading '%s' (file changed)", m->name.c_str());
-            Load(*m);
-        } else {
-            struct stat st{};
-            stat((gModsDir + "/" + m->file).c_str(), &st);
-            m->mtime = st.st_mtime;  // don't retry every scan
-            m->size = st.st_size;
-            m->note = "updated - restart the game to apply";
-            LOG("'%s' changed but uses inline hooks: restart the game to apply", m->name.c_str());
+struct Plan {
+    std::vector<Mod*> order;                  // mods that should be loaded, dependencies first
+    std::map<Mod*, std::string> blocked;      // why a mod does not run
+};
+
+Plan Resolve() {
+    Plan plan;
+    std::map<std::string, Mod*> byId;  // candidates that may still run
+    for (auto& up : gMods) {
+        Mod* m = up.get();
+        if (!m->present) continue;
+        if (!m->manifestOk) { plan.blocked[m] = "bad mod.json - see loader.log"; continue; }
+        if (!m->enabled) { plan.blocked[m] = ""; continue; }
+        if (byId.count(m->id)) { plan.blocked[m] = "duplicate id (also in " + byId[m->id]->folder + "/)"; continue; }
+        if (!m->man.loader.empty() && !manifest::Satisfies(gLoaderVersion, m->man.loader)) {
+            plan.blocked[m] = "needs loader " + m->man.loader;
+            continue;
         }
-        break;
-    case Op::Unload:
-    case Op::Remove:
-        if (!Unload(*m)) m->note = "restart the game to apply";
-        if (r->op == Op::Remove && !m->loaded)
-            gMods.erase(std::remove_if(gMods.begin(), gMods.end(), [&](auto& x) { return x.get() == m; }), gMods.end());
-        break;
+        if (m->failedStamp && m->failedStamp == m->stamp && !m->loaded) {
+            plan.blocked[m] = "failed to load - see loader.log";
+            continue;
+        }
+        byId[m->id] = m;
     }
+    auto installed = [&](const std::string& id) {
+        for (auto& up : gMods) if (up->present && up->id == id) return true;
+        return false;
+    };
+    // Drops candidates whose required dependencies are not candidates (any more), until stable.
+    auto dropUnmet = [&] {
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (auto it = byId.begin(); it != byId.end();) {
+                Mod* m = it->second;
+                std::string why;
+                for (const manifest::Dependency& d : m->man.deps) {
+                    auto dep = byId.find(d.id);
+                    if (dep == byId.end()) {
+                        if (d.optional) continue;
+                        why = installed(d.id) ? "needs " + d.id + " (it is not loaded)" : "needs " + d.id + " " + d.range;
+                        break;
+                    }
+                    if (!manifest::Satisfies(dep->second->man.ver, d.range)) {
+                        why = "needs " + d.id + " " + d.range + " (found " + dep->second->man.version + ")";
+                        break;
+                    }
+                }
+                if (why.empty()) { ++it; continue; }
+                plan.blocked[m] = why;
+                it = byId.erase(it);
+                changed = true;
+            }
+        }
+    };
+    auto folderIndex = [&](Mod* m) {
+        for (size_t i = 0; i < gMods.size(); ++i) if (gMods[i].get() == m) return i;
+        return gMods.size();
+    };
+    while (true) {
+        dropUnmet();
+        // Ordering edges between candidates: a -> b means a loads before b.
+        std::map<Mod*, std::set<Mod*>> next;
+        std::map<Mod*, int> indeg;
+        for (auto& [id, m] : byId) indeg[m];
+        auto edge = [&](Mod* a, Mod* b) {
+            if (a != b && next[a].insert(b).second) ++indeg[b];
+        };
+        for (auto& [id, m] : byId) {
+            for (const manifest::Dependency& d : m->man.deps)
+                if (byId.count(d.id)) edge(byId[d.id], m);
+            for (const std::string& x : m->man.loadAfter)
+                if (byId.count(x)) edge(byId[x], m);
+            for (const std::string& x : m->man.loadBefore)
+                if (byId.count(x)) edge(m, byId[x]);
+        }
+        // Kahn's algorithm; ties broken by folder order, so the result is stable.
+        std::vector<Mod*> ready, order;
+        for (auto& [m, d] : indeg) if (d == 0) ready.push_back(m);
+        while (!ready.empty()) {
+            auto best = std::min_element(ready.begin(), ready.end(),
+                                         [&](Mod* a, Mod* b) { return folderIndex(a) < folderIndex(b); });
+            Mod* m = *best;
+            ready.erase(best);
+            order.push_back(m);
+            for (Mod* b : next[m])
+                if (--indeg[b] == 0) ready.push_back(b);
+        }
+        if (order.size() == byId.size()) { plan.order = order; break; }
+        // Some mods are on a cycle (or wait for one). Block exactly the ones on a cycle, then
+        // try again: the ones that only waited are ordered next round (or lose a dependency).
+        std::set<Mod*> left;
+        for (auto& [m, d] : indeg) if (d > 0) left.insert(m);
+        std::map<Mod*, std::set<Mod*>> reach;  // within the leftover mods
+        for (Mod* v : left) {
+            std::vector<Mod*> stack(next[v].begin(), next[v].end());
+            while (!stack.empty()) {
+                Mod* x = stack.back();
+                stack.pop_back();
+                if (!left.count(x) || !reach[v].insert(x).second) continue;
+                for (Mod* y : next[x]) stack.push_back(y);
+            }
+        }
+        std::vector<std::pair<Mod*, std::string>> cyclic;
+        for (Mod* v : left) {
+            if (!reach[v].count(v)) continue;
+            std::string names;  // the mods on v's cycle(s), in folder order
+            for (auto& up : gMods) {
+                Mod* x = up.get();
+                if (reach[v].count(x) && reach[x].count(v)) names += (names.empty() ? "" : ", ") + x->id;
+            }
+            cyclic.push_back({v, names});
+        }
+        for (auto& [m, names] : cyclic) {
+            plan.blocked[m] = "load order cycle: " + names + " (dependencies / load_after / load_before)";
+            byId.erase(m->id);
+        }
+    }
+    return plan;
 }
 
-void Queue(Mod& m, Op op) {
-    if (m.pending) return;
-    m.pending = true;
-    dispatch::Post(RunRequest, new Request{m.file, op}, nullptr);
+bool DependsOn(Mod* m, Mod* dep) {
+    for (const manifest::Dependency& d : m->man.deps)
+        if (d.id == dep->id) return true;
+    return false;
+}
+
+void Sync() {
+    Plan plan = Resolve();
+    std::set<Mod*> want(plan.order.begin(), plan.order.end());
+
+    // 1. What has to go: loaded mods that should not run or whose files changed, plus every
+    //    loaded mod that depends on one of those (it is reloaded against the new version).
+    std::set<Mod*> drop;
+    for (Mod* m : gLoadOrder)
+        if (!want.count(m) || m->loadedStamp != m->stamp) drop.insert(m);
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (Mod* m : gLoadOrder)
+            if (!drop.count(m))
+                for (Mod* d : drop)
+                    if (DependsOn(m, d)) { drop.insert(m); changed = true; break; }
+    }
+    std::vector<Mod*> loaded = gLoadOrder;
+    for (auto it = loaded.rbegin(); it != loaded.rend(); ++it) {  // dependents first
+        Mod* m = *it;
+        if (!drop.count(m)) continue;
+        bool changedFiles = m->loadedStamp != m->stamp && want.count(m);
+        if (changedFiles) LOG("reloading '%s' (files changed)", m->name.c_str());
+        if (!Unload(*m)) {
+            m->restartNeeded = true;
+            m->loadedStamp = m->stamp;  // don't retry every sync
+            LOG("'%s' uses inline hooks: restart the game to apply the change", m->name.c_str());
+        }
+    }
+
+    // 2. Load what should run, dependencies first.
+    for (Mod* m : plan.order) {
+        if (m->loaded) continue;
+        bool depsOk = true;
+        for (const manifest::Dependency& d : m->man.deps) {
+            if (d.optional) continue;
+            auto dep = std::find_if(gLoadOrder.begin(), gLoadOrder.end(), [&](Mod* x) { return x->id == d.id; });
+            if (dep == gLoadOrder.end()) { depsOk = false; m->note = "needs " + d.id + " (failed to load)"; break; }
+        }
+        if (depsOk) Load(*m);
+    }
+
+    // 3. Notes for the panel.
+    for (auto& up : gMods) {
+        Mod* m = up.get();
+        auto b = plan.blocked.find(m);
+        if (m->restartNeeded) m->note = "restart the game to apply";
+        else if (b != plan.blocked.end()) {
+            if (m->note != b->second && !b->second.empty())
+                LOG("'%s' (%s/) not loaded: %s", m->id.c_str(), m->folder.c_str(), b->second.c_str());
+            m->note = b->second;
+        } else if (m->loaded) m->note.clear();
+    }
+    // Pak copies are kept only for mods that have them mounted.
+    std::set<std::string> paks;
+    for (Mod* m : gLoadOrder)
+        for (const Part& p : m->parts)
+            if (p.kind == Part::Pak) paks.insert(m->id);
+    pak::Prune(paks);
+    // Mods whose folder is gone and that are unloaded can be forgotten.
+    gMods.erase(std::remove_if(gMods.begin(), gMods.end(), [](auto& m) { return !m->present && !m->loaded; }),
+                gMods.end());
+}
+
+void RunSync(void*) {
+    if (script::AnyBusy()) {  // reached from inside a script callback: try again later
+        dispatch::Post(RunSync, nullptr, nullptr);
+        return;
+    }
+    std::lock_guard<std::recursive_mutex> l(gMu);
+    gSyncQueued = false;
+    Sync();
+}
+
+void QueueSync() {
+    if (gSyncQueued) return;
+    gSyncQueued = true;
+    dispatch::Post(RunSync, nullptr, nullptr);
 }
 
 }  // namespace
 
-void Setup(const std::string& modsDir, const std::string& cacheDir) {
+void Setup(const std::string& modsDir, const std::string& cacheDir, const char* loaderVersion) {
     gModsDir = modsDir;
     gCacheDir = cacheDir;
+    pak::Setup(cacheDir.substr(0, cacheDir.rfind('/')));  // the app's files folder
+    manifest::ParseVersion(loaderVersion, &gLoaderVersion);
     mkdir(cacheDir.c_str(), 0700);
     // Copies from previous runs are not mapped in this process: safe to delete.
     if (DIR* d = opendir(cacheDir.c_str())) {
@@ -514,115 +854,249 @@ void Setup(const std::string& modsDir, const std::string& cacheDir) {
 }
 
 void Scan() {
-    std::map<std::string, struct stat> files;
+    // Folders with a mod.json; old single-file mods (.so / .lua directly in ArkMods) are reported once.
+    std::vector<std::string> folders;
+    static std::set<std::string> sWarnedLoose;
     if (DIR* d = opendir(gModsDir.c_str())) {
         while (dirent* e = readdir(d)) {
             std::string n = e->d_name;
+            if (n[0] == '.') continue;
+            std::string full = gModsDir + "/" + n;
             struct stat st{};
-            if ((EndsWith(n, ".so") || EndsWith(n, ".lua")) && stat((gModsDir + "/" + n).c_str(), &st) == 0)
-                files[n] = st;
+            if (stat(full.c_str(), &st) != 0) continue;
+            if (S_ISDIR(st.st_mode)) {
+                if (access((full + "/mod.json").c_str(), F_OK) == 0) folders.push_back(n);
+            } else if ((EndsWith(n, ".so") || EndsWith(n, ".lua")) && sWarnedLoose.insert(n).second) {
+                LOG("%s ignored: mods are folders with a mod.json now (see mods/MANIFEST.md)", n.c_str());
+            }
         }
         closedir(d);
     }
+    std::sort(folders.begin(), folders.end());
+    std::map<std::string, uint64_t> stamps;
+    for (const std::string& f : folders) stamps[f] = Fingerprint(gModsDir + "/" + f);
     std::map<std::string, std::string> enabledIni = ReadIni(EnablePath());
 
     std::lock_guard<std::recursive_mutex> l(gMu);
-    bool newMods = false;
-    for (auto& [file, st] : files) {
-        Mod* m = ByFile(file);
+    bool changed = false, newMods = false;
+    for (const std::string& folder : folders) {
+        Mod* m = ByFolder(folder);
+        uint64_t stamp = stamps[folder];
+        if (m && m->present && m->stamp == stamp) continue;
+        bool isNew = !m;
         if (!m) {
             auto nm = std::make_unique<Mod>();
-            nm->file = file;
-            nm->id = IdOf(file);
-            nm->lua = EndsWith(file, ".lua");
-            nm->name = nm->id;
-            auto it = enabledIni.find(file);
-            nm->enabled = it == enabledIni.end() || it->second != "0";
-            nm->cfg.path = gModsDir + "/" + nm->id + ".ini";
+            nm->folder = folder;
+            nm->dir = gModsDir + "/" + folder;
             m = nm.get();
             gMods.push_back(std::move(nm));
+            std::sort(gMods.begin(), gMods.end(), [](auto& a, auto& b) { return a->folder < b->folder; });
             newMods = true;
-            LOG("found mod %s (%s)", file.c_str(), m->enabled ? "enabled" : "disabled");
-            if (m->enabled) Queue(*m, Op::Load);
+        }
+        m->present = true;
+        m->stamp = stamp;
+        changed = true;
+        std::string err;
+        manifest::Manifest man;
+        m->manifestOk = manifest::Load(m->dir, &man, &err);
+        if (!m->manifestOk) {
+            if (m->manifestError != err) LOGE("%s/: %s", folder.c_str(), err.c_str());
+            m->manifestError = err;
+            if (!m->loaded) m->id = folder, m->name = folder;
             continue;
         }
-        bool changed = st.st_mtime != m->mtime || st.st_size != m->size;
-        if (changed && m->loaded) Queue(*m, Op::Reload);
-        else if (changed && m->enabled && !m->loaded && m->mtime != 0) Queue(*m, Op::Load);  // retry a fixed mod
+        m->manifestError.clear();
+        for (const std::string& w : man.warnings) LOG("%s/mod.json: %s", folder.c_str(), w.c_str());
+        // A running mod keeps its parts; the new manifest is used by the reload Sync() does
+        // (the stamp differs from the loaded one).
+        m->man = man;
+        m->id = man.id;
+        m->name = man.name;
+        m->cfg.path = m->dir + "/config.ini";
+        // Before 1.0 settings lived in ArkMods/<id>.ini: move them into the mod folder once.
+        std::string old = gModsDir + "/" + m->id + ".ini";
+        if (access(m->cfg.path.c_str(), F_OK) != 0 && access(old.c_str(), F_OK) == 0) {
+            if (rename(old.c_str(), m->cfg.path.c_str()) == 0) LOG("moved %s.ini into %s/config.ini", m->id.c_str(), folder.c_str());
+            else LOGE("could not move %s.ini into %s/: %s", m->id.c_str(), folder.c_str(), strerror(errno));
+        }
+        if (isNew) {
+            // Saved choice; before 1.0 it was keyed by file name (libfoo.so / foo.lua).
+            for (const std::string& key : {m->id, "lib" + m->id + ".so", m->id + ".lua"}) {
+                auto it = enabledIni.find(key);
+                if (it != enabledIni.end()) { m->enabled = it->second != "0"; break; }
+            }
+        }
+        LOG("found %s %s (%s/)%s", m->id.c_str(), man.version.c_str(), folder.c_str(), m->enabled ? "" : " [disabled]");
     }
     for (auto& m : gMods)
-        if (!files.count(m->file)) Queue(*m, Op::Remove);
+        if (m->present && !stamps.count(m->folder)) {
+            m->present = false;
+            changed = true;
+            LOG("%s/ removed", m->folder.c_str());
+        }
     if (newMods) SaveEnabled();
+    if (changed) QueueSync();
 }
 
-void SetEnabled(const std::string& file, bool enabled) {
+void SetEnabled(const std::string& id, bool enabled) {
     std::lock_guard<std::recursive_mutex> l(gMu);
-    Mod* m = ByFile(file);
-    if (!m) return;
-    m->enabled = enabled;
+    bool found = false;
+    for (auto& m : gMods)
+        if (m->id == id) {
+            found = true;
+            m->enabled = enabled;
+            if (enabled) m->restartNeeded = false;
+        }
+    if (!found) return;
     SaveEnabled();
-    LOG("mod '%s' %s by user", m->name.c_str(), enabled ? "enabled" : "disabled");
-    if (enabled) {
-        if (m->loaded) m->note.clear();  // was "restart to apply" after a refused unload
-        else Load(*m);
-    } else if (!Unload(*m)) {
-        m->note = "restart the game to apply";
-    }
-}
-
-void RestoreToggle(const void* owner, const std::string& label, int* value) {
-    std::lock_guard<std::recursive_mutex> l(gMu);
-    Mod* m = ByBase(owner);
-    if (!m || !value) return;
-    Refresh(m->cfg);
-    auto it = m->cfg.kv.find("toggle." + label);
-    if (it != m->cfg.kv.end()) *value = (it->second == "1" || it->second == "true" || it->second == "on") ? 1 : 0;
-}
-
-void SaveToggle(const void* owner, const std::string& label, int value) {
-    std::lock_guard<std::recursive_mutex> l(gMu);
-    if (Mod* m = ByBase(owner)) ConfigWrite(m, "toggle." + label, value ? "1" : "0");
+    LOG("mod '%s' %s by user", id.c_str(), enabled ? "enabled" : "disabled");
+    Sync();
 }
 
 const std::string& Dir() { return gModsDir; }
 
-std::vector<ui::Setting> Settings(const void* owner) {
-    std::lock_guard<std::recursive_mutex> l(gMu);
-    std::vector<ui::Setting> out;
-    Mod* m = ByBase(owner);
-    if (!m) return out;
-    Refresh(m->cfg);
-    for (const std::string& k : m->cfg.order) {
-        if (k.compare(0, 7, "toggle.") == 0) continue;
-        auto r = m->ranges.find(k);
-        ui::Setting s = r != m->ranges.end() ? r->second : ui::Setting{k, "", false, 0, 0, 0};
-        s.key = k;
-        s.value = m->cfg.kv[k];
-        out.push_back(s);
-    }
-    return out;
-}
+// ------------------------------------------------------------------ the "loader" service
+namespace {
 
-void SaveSetting(const void* owner, const std::string& key, const std::string& value) {
-    std::lock_guard<std::recursive_mutex> l(gMu);
-    if (Mod* m = ByBase(owner)) ConfigWrite(m, key, value);
-}
+struct ModSnapshot {
+    std::string id, name, version, note, description, authors, dir, icon;
+    std::vector<const void*> owners;
+};
+std::vector<ModSnapshot> gSnap;
+std::vector<std::pair<std::string, std::string>> gSettingsSnap;
 
-std::vector<ui::ModRow> PanelRows() {
+int SvcMods(ArkModInfo* out, int max) {
     std::lock_guard<std::recursive_mutex> l(gMu);
-    std::vector<ui::ModRow> rows;
+    gSnap.clear();
+    std::vector<ArkModInfo> infos;
     for (auto& m : gMods) {
+        if (!m->present && !m->loaded) continue;
+        int errors = 0;
+        for (const Part& p : m->parts) {
+            if (p.kind == Part::Script) errors += script::ErrorCount(p.as);
+        }
         std::string note = m->note;
-        if (note.empty() && m->lua && m->loaded && luart::ErrorCount(m->script) > 0)
-            note = "script errors - see loader.log";
+        if (note.empty() && errors > 0) note = "script errors - see loader.log";
         bool settings = false;
         if (m->loaded) {
             Refresh(m->cfg);
             for (const std::string& k : m->cfg.order) settings |= k.compare(0, 7, "toggle.") != 0;
         }
-        rows.push_back({m->file, m->name, m->enabled, m->loaded, note, m->base, settings});
+        ModSnapshot snap{m->id, m->name, m->man.version, note, m->man.description, "", m->dir, ""};
+        for (const std::string& a : m->man.authors) snap.authors += (snap.authors.empty() ? "" : ", ") + a;
+        std::string icon = m->dir + "/" + (m->man.icon.empty() ? "icon.png" : m->man.icon);
+        if (access(icon.c_str(), R_OK) == 0) snap.icon = icon;
+        for (const Part& p : m->parts)
+            if (p.owner) snap.owners.push_back(p.owner);
+        gSnap.push_back(std::move(snap));
+        ArkModInfo info{};
+        info.enabled = m->enabled;
+        info.loaded = m->loaded;
+        info.errors = errors;
+        info.has_settings = settings;
+        infos.push_back(info);
     }
-    return rows;
+    int n = int(infos.size());
+    for (int i = 0; i < n && i < max; ++i) {
+        ArkModInfo r = infos[i];
+        ModSnapshot& sn = gSnap[i];
+        r.id = sn.id.c_str();
+        r.name = sn.name.c_str();
+        r.version = sn.version.c_str();
+        r.note = sn.note.c_str();
+        r.owners = sn.owners.data();
+        r.owner_count = int(sn.owners.size());
+        r.description = sn.description.c_str();
+        r.authors = sn.authors.c_str();
+        r.dir = sn.dir.c_str();
+        r.icon = sn.icon.c_str();
+        out[i] = r;
+    }
+    return n;
+}
+
+void SvcSetEnabled(const char* id, int enabled) { if (id) SetEnabled(id, enabled != 0); }
+
+int SvcSettings(const void* owner, ArkSettingInfo* out, int max) {
+    std::lock_guard<std::recursive_mutex> l(gMu);
+    gSettingsSnap.clear();
+    Mod* m = ByOwner(owner);
+    if (!m) return 0;
+    Refresh(m->cfg);
+    std::vector<ArkSettingInfo> rows;
+    for (const std::string& k : m->cfg.order) {
+        if (k.compare(0, 7, "toggle.") == 0) continue;
+        gSettingsSnap.push_back({k, m->cfg.kv[k]});
+        auto r = m->ranges.find(k);
+        ArkSettingInfo si{nullptr, nullptr, r != m->ranges.end(), 0, 0, 0};
+        if (si.ranged) si.min = r->second.min, si.max = r->second.max, si.step = r->second.step;
+        rows.push_back(si);
+    }
+    int n = int(rows.size());
+    for (int i = 0; i < n && i < max; ++i) {
+        rows[i].key = gSettingsSnap[i].first.c_str();
+        rows[i].value = gSettingsSnap[i].second.c_str();
+        out[i] = rows[i];
+    }
+    return n;
+}
+
+void SvcSaveSetting(const void* owner, const char* key, const char* value) {
+    std::lock_guard<std::recursive_mutex> l(gMu);
+    if (Mod* m = ByOwner(owner); m && key) ConfigWrite(m, key, value ? value : "");
+}
+
+void SvcRestoreToggle(const void* owner, const char* label, int* value) {
+    std::lock_guard<std::recursive_mutex> l(gMu);
+    Mod* m = ByOwner(owner);
+    if (!m || !value || !label) return;
+    Refresh(m->cfg);
+    auto it = m->cfg.kv.find(std::string("toggle.") + label);
+    if (it != m->cfg.kv.end()) *value = (it->second == "1" || it->second == "true" || it->second == "on") ? 1 : 0;
+}
+
+void SvcSaveToggle(const void* owner, const char* label, int value) {
+    std::lock_guard<std::recursive_mutex> l(gMu);
+    if (Mod* m = ByOwner(owner); m && label) ConfigWrite(m, std::string("toggle.") + label, value ? "1" : "0");
+}
+
+int SvcBusy() { return script::AnyBusy(); }
+int SvcDumpSdk(const char* filter) {
+    sdk::Result r = sdk::Dump(gModsDir + "/sdk", filter ? filter : "");
+    if (!r.ok) LOGE("sdk dump failed: %s", r.error.c_str());
+    return r.ok;
+}
+const char* SvcLang() { return i18n::Lang().c_str(); }
+void SvcRescan() { Scan(); }
+int SvcRemoveMod(const char* id) {
+    std::lock_guard<std::recursive_mutex> l(gMu);
+    Mod* m = nullptr;
+    for (auto& x : gMods) if (x->present && x->id == (id ? id : "")) m = x.get();
+    if (!m) return 0;
+    std::string trash = gModsDir + "/.trash";
+    mkdir(trash.c_str(), 0770);
+    std::string dst = trash + "/" + m->folder + "." + std::to_string(time(nullptr));
+    if (rename(m->dir.c_str(), dst.c_str()) != 0) {
+        LOGE("could not move %s/ to .trash: %s", m->folder.c_str(), strerror(errno));
+        return 0;
+    }
+    LOG("'%s' moved to .trash/%s by user", m->id.c_str(), dst.substr(trash.size() + 1).c_str());
+    Scan();  // sees the folder gone: unloads it
+    return 1;
+}
+
+const ArkLoaderService kLoaderService = {
+    ARKML_LOADER_SERVICE_VERSION, SvcMods, SvcSetEnabled, SvcSettings, SvcSaveSetting, SvcRestoreToggle,
+    SvcSaveToggle, SvcBusy, SvcDumpSdk, script::CurrentOwner, script::CallExternal, SvcLang, SvcRescan, SvcRemoveMod};
+
+}  // namespace
+
+const void* Service(const char* name) {
+    if (!name) return nullptr;
+    if (!strcmp(name, "loader")) return &kLoaderService;
+    std::lock_guard<std::recursive_mutex> l(gMu);
+    auto it = gServices.find(name);
+    return it == gServices.end() ? nullptr : it->second.ptr;
 }
 
 }  // namespace mods

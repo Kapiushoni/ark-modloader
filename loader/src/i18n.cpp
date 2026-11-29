@@ -16,6 +16,18 @@ std::string gLang = "en";
 const std::map<std::string, std::string>& Russian() {
     static const std::map<std::string, std::string> m = {
         {"MODS", "МОДЫ"},
+        {"BACK", "НАЗАД"},
+        {"REFRESH", "ОБНОВИТЬ"},
+        {"VIEW", "ИНФО"},
+        {"by", "автор:"},
+        {"no description", "нет описания"},
+        {"Select a mod to view more information.", "Выберите мод, чтобы увидеть подробности."},
+        {"Tap the bin again to move it to ArkMods/.trash:", "Нажмите на корзину ещё раз, чтобы убрать в ArkMods/.trash:"},
+        {"Moved to ArkMods/.trash", "Перемещён в ArkMods/.trash"},
+        {"Could not remove it - see loader.log", "Не удалось убрать — см. loader.log"},
+        {"Mods folder checked", "Папка модов проверена"},
+        {"SDK written to ArkMods/sdk/sdk.txt", "SDK записан в ArkMods/sdk/sdk.txt"},
+        {"SDK dump failed - see loader.log", "Дамп SDK не удался — см. loader.log"},
         {"ON", "ВКЛ"},
         {"OFF", "ВЫКЛ"},
         {"OPEN >", "ОТКРЫТЬ >"},

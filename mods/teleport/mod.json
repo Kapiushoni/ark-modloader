@@ -1,0 +1,14 @@
+{
+  "id": "teleport",
+  "name": "Teleport",
+  "version": "1.0.0",
+  "description": "Three saved teleport points and an up button.",
+  "authors": [
+    "ArkModLoader"
+  ],
+  "loader": ">=1.0",
+  "dependencies": {
+    "arkml.ui": "^1.0"
+  },
+  "scripts": "main.as"
+}

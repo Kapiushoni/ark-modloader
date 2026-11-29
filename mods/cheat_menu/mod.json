@@ -1,0 +1,16 @@
+{
+  "id": "cheat_menu",
+  "name": "Cheat Menu",
+  "version": "1.0.0",
+  "description": "Fly, god mode, speed and status cheats for single player.",
+  "authors": [
+    "ArkModLoader"
+  ],
+  "loader": ">=1.0",
+  "dependencies": {
+    "arkml.ui": "^1.0"
+  },
+  "native": [
+    "lib/arm64/libcheat_menu.so"
+  ]
+}
