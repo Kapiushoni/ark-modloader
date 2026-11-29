@@ -17,6 +17,7 @@
 #include "engine.h"
 #include "log.h"
 #include "mods.h"
+#include "script/host.h"
 #include "ui.h"
 
 namespace {

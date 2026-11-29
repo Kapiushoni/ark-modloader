@@ -149,6 +149,14 @@ typedef struct ArkModAPI {
 
     /* Full path of your mod's folder (where mod.json is), for your own data files. */
     const char* (*mod_dir)(void);
+
+    /* The AngelScript engine (asIScriptEngine*, AngelScript 2.39.0) shared by all script mods,
+       to give scripts new functions and types: include <angelscript.h> of the same version.
+       Everything registered during ArkMod_Init goes into a config group of your library and is
+       removed when it unloads (mods whose scripts use it depend on your mod, so they are
+       unloaded first). Register only your own types / functions (game types belong to the
+       loader). NULL if scripting is unavailable. */
+    void*    (*script_engine)(void);
 } ArkModAPI;
 
 #ifdef __cplusplus

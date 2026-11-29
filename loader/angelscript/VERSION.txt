@@ -1,0 +1,2 @@
+AngelScript 2.39.0 SDK (https://www.angelcode.com/angelscript/), angelscript_2.39.0.zip sha256 f029bea4e52c360c750d3a805b80f9317d177241fadbc8f93845e38355d11287. Unmodified: source/, include/, add_on/{scriptstdstring,scriptarray,scriptdictionary,scriptmath,scriptbuilder}.
+ALTERED by ArkModLoader: source/as_scriptengine.cpp ConfigError() honours `int asSoftConfigErrors` (see the comment there).

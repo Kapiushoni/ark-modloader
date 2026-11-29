@@ -1,11 +1,12 @@
 cmake_minimum_required(VERSION 3.18)
-project(arkmodloader C CXX)
+project(arkmodloader C CXX ASM)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_library(arkmodloader SHARED
-    src/main.cpp src/json.cpp src/manifest.cpp src/pak.cpp src/elfsym.cpp src/umg.cpp src/sdk.cpp src/events.cpp src/i18n.cpp src/hook.cpp src/engine.cpp src/dispatch.cpp src/mods.cpp src/log.cpp src/ui.cpp src/lua_runtime.cpp)
+    src/main.cpp src/json.cpp src/manifest.cpp src/pak.cpp src/elfsym.cpp src/umg.cpp src/sdk.cpp src/events.cpp src/i18n.cpp src/hook.cpp src/engine.cpp src/dispatch.cpp src/mods.cpp src/log.cpp src/ui.cpp src/lua_runtime.cpp
+    src/script/host.cpp src/script/ue.cpp src/script/api.cpp)
 
 # Lua 5.4.7 (vendored, MIT): built as C into the loader.
 file(GLOB LUA_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/lua/*.c)
@@ -14,6 +15,15 @@ target_compile_options(lua_static PRIVATE -O2 -fvisibility=hidden -fPIC -w)
 target_compile_definitions(lua_static PRIVATE LUA_USE_LINUX)
 target_include_directories(arkmodloader PRIVATE lua)
 target_link_libraries(arkmodloader PRIVATE lua_static)
+# AngelScript 2.39.0 (vendored, zlib license; one documented change, see angelscript/VERSION.txt).
+file(GLOB AS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/angelscript/source/*.cpp)
+add_library(angelscript_static STATIC ${AS_SOURCES} angelscript/source/as_callfunc_arm64_gcc.S
+    angelscript/add_on/scriptstdstring/scriptstdstring.cpp angelscript/add_on/scriptstdstring/scriptstdstring_utils.cpp
+    angelscript/add_on/scriptarray/scriptarray.cpp angelscript/add_on/scriptdictionary/scriptdictionary.cpp
+    angelscript/add_on/scriptmath/scriptmath.cpp angelscript/add_on/scriptbuilder/scriptbuilder.cpp)
+target_include_directories(angelscript_static PUBLIC angelscript/include angelscript/add_on)
+target_compile_options(angelscript_static PRIVATE -O2 -fvisibility=hidden -fPIC -fno-strict-aliasing -w)
+target_link_libraries(arkmodloader PRIVATE angelscript_static)
 target_include_directories(arkmodloader PRIVATE include src)
 target_compile_options(arkmodloader PRIVATE -fvisibility=hidden -O2 -Wall)
 target_link_libraries(arkmodloader PRIVATE log dl)

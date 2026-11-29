@@ -26,6 +26,8 @@
 #include "lua_runtime.h"
 #include "manifest.h"
 #include "pak.h"
+#include "script/host.h"
+#include <angelscript.h>
 #include "ui.h"
 
 namespace mods {
@@ -95,12 +97,14 @@ void Refresh(Config& c) {
 // each part has its own owner token (library base address / script object) that everything it
 // registers through the API is attributed to.
 struct Part {
-    enum Kind { Pak, Native, Lua } kind;
+    enum Kind { Pak, Native, Lua, Script } kind;
     std::string file;              // relative to the mod folder
     const void* owner = nullptr;
     luart::Script* script = nullptr;
+    script::Script* as = nullptr;
     void (*shutdown)() = nullptr;
     bool inlineHooks = false;      // cannot be unloaded at runtime
+    std::string group;             // native: AngelScript config group of its registrations
 };
 
 struct Mod {
@@ -414,6 +418,7 @@ ArkModAPI MakeApi() {
     a.ui_visible = [](int w) { return ui::WindowVisible(w) ? 1 : 0; };
     // v4
     a.mod_dir = ApiModDir;
+    a.script_engine = []() -> void* { return script::Init() ? script::Engine() : nullptr; };
     return a;
 }
 
@@ -451,9 +456,15 @@ bool UnloadParts(Mod& m) {
             if (!pak::Unmount(m.dir + "/" + p.file, m.id)) LOGE("  %s: unmounting %s failed", m.id.c_str(), p.file.c_str());
         } else if (p.kind == Part::Lua) {
             luart::Unload(p.script);  // runs shutdown(), drops registrations, closes the state
+        } else if (p.kind == Part::Script) {
+            script::Unload(p.as);     // runs OnUnload(), drops registrations, discards the module
         } else {
             if (p.shutdown) p.shutdown();
             DropRegistrations(p.owner);
+            if (asIScriptEngine* se = script::Engine(); se && !p.group.empty()) {
+                int r = se->RemoveConfigGroup(p.group.c_str());
+                if (r < 0 && r != asINVALID_ARG) LOGE("  %s: script registrations still in use (%d)", p.file.c_str(), r);
+            }
             // The library stays mapped (no dlclose): a callback might still be on another
             // thread's stack. The next load uses a fresh copy, so this only costs memory.
         }
@@ -481,12 +492,17 @@ bool LoadNative(Mod& m, const std::string& rel, std::string* err) {
     void* any = init ? reinterpret_cast<void*>(init) : dlsym(h, "ArkMod_Name");
     // A library without ArkMod_Init is a plain helper (loaded for other libraries of the mod).
     p.owner = any && dladdr(any, &info) ? info.dli_fbase : h;
+    p.group = m.id + "/" + rel;
     m.parts.push_back(p);  // before Init, so config/toggle calls made from Init resolve to this mod
     if (!init) {
         LOG("  %s: library loaded (no ArkMod_Init)", rel.c_str());
         return true;
     }
+    // Script registrations made by the library go into its own config group (removed on unload).
+    asIScriptEngine* se = script::Init() ? script::Engine() : nullptr;
+    if (se) se->BeginConfigGroup(p.group.c_str());
     int rc = init(&gApi);
+    if (se) se->EndConfigGroup();
     if (rc != 0) {
         *err = rel + ": ArkMod_Init returned " + std::to_string(rc);
         return false;
@@ -520,6 +536,37 @@ bool LoadLua(Mod& m, const std::string& rel, std::string* err) {
     return true;
 }
 
+bool LoadScript(Mod& m, const std::string& rel, std::string* err) {
+    script::Host host;
+    host.modId = m.id;
+    host.modDir = m.dir;
+    Mod* mp = &m;
+    host.config = [mp](const std::string& key, const std::string& def) {
+        std::lock_guard<std::recursive_mutex> l(gMu);
+        return std::string(ConfigLookup(mp, key.c_str(), def));
+    };
+    host.save = [mp](const std::string& key, const std::string& value) {
+        std::lock_guard<std::recursive_mutex> l(gMu);
+        ConfigWrite(mp, key, value);
+    };
+    host.range = [mp](const std::string& key, float mn, float mx, float step) {
+        std::lock_guard<std::recursive_mutex> l(gMu);
+        DeclareRange(mp, key, mn, mx, step);
+    };
+    Part p{Part::Script, rel};
+    m.parts.push_back(p);  // before running OnLoad(), so its registrations resolve to this mod
+    std::string e;
+    script::Script* s = script::Load(m.dir + "/" + rel, host, &e);
+    if (!s) {
+        m.parts.pop_back();
+        *err = rel + ": " + e;
+        return false;
+    }
+    m.parts.back().as = s;
+    m.parts.back().owner = s;
+    return true;
+}
+
 bool Load(Mod& m) {
     ++m.generation;
     m.note.clear();
@@ -543,7 +590,7 @@ bool Load(Mod& m) {
             if (!(ok = LoadNative(m, lib, &err))) break;
     if (ok && !m.man.script.empty()) {
         if (EndsWith(m.man.script, ".lua")) ok = LoadLua(m, m.man.script, &err);
-        else ok = false, err = m.man.script + ": AngelScript is not available yet";
+        else ok = LoadScript(m, m.man.script, &err);
     }
     if (!ok) {
         LOGE("mod '%s' failed to load: %s", m.id.c_str(), err.c_str());
@@ -772,7 +819,7 @@ void Sync() {
 }
 
 void RunSync(void*) {
-    if (luart::AnyBusy()) {  // we were reached from inside a script callback: try again later
+    if (luart::AnyBusy() || script::AnyBusy()) {  // reached from inside a script callback: try again later
         dispatch::Post(RunSync, nullptr, nullptr);
         return;
     }
@@ -949,8 +996,10 @@ std::vector<ui::ModRow> PanelRows() {
         if (!m->present && !m->loaded) continue;
         std::string note = m->note;
         int errors = 0;
-        for (const Part& p : m->parts)
+        for (const Part& p : m->parts) {
             if (p.kind == Part::Lua) errors += luart::ErrorCount(p.script);
+            if (p.kind == Part::Script) errors += script::ErrorCount(p.as);
+        }
         if (note.empty() && errors > 0) note = "script errors - see loader.log";
         bool settings = false;
         if (m->loaded) {

@@ -297,3 +297,42 @@
   referenced: load them when needed.
 - Creating NEW blueprint logic still needs the UE 4.17 editor (cook for Android, project named
   ShooterGame); without it: copies of game assets with edited properties (next: uasset/uexp editor).
+
+## AngelScript host (2026-11-29)
+- AngelScript 2.39.0 vendored in loader/angelscript (zlib). One change: ConfigError() honours
+  `asSoftConfigErrors` so a failed on-demand registration does not poison the engine (AS otherwise
+  sets configFailed and refuses every later build). Native calling convention works on arm64 under
+  houdini (AS_ARM64): FString returned by value (x8), float/int/bool/handle args verified.
+- One engine, one module per mod (name = mod id). Entry points by name: OnLoad(), OnUnload(),
+  OnTick(float). CScriptBuilder for #include (must stay inside the mod folder) and #pragma.
+  Line callback aborts a call after 5 s (endless loop -> "aborted", game continues). Exceptions are
+  logged with a call stack (file:line:col), rate-limited to 1/s per script.
+- Game types from reflection, registered on demand: the host tokenizes the script files; type
+  names (C++ style: A/U prefix for classes, F for structs, enums as-is) and member names that occur
+  as identifiers are registered (members of every registered type are filtered by the token set,
+  inherited ones included; member types get registered too, until stable). 4377 types known in the
+  main menu; a script naming ~10 types compiles in ~120 ms.
+  - classes: asOBJ_REF|asOBJ_NOCOUNT (raw pointers). Core methods on all: GetName, GetPathName,
+    GetClass, GetOuter, IsA, IsValid, GetAddress; `X::StaticClass()` (a namespace may share the
+    name of a type: works). Casts: opImplCast to registered ancestors, checked opCast to descendants.
+  - numeric / native bool / struct / FString / FName / FText fields: RegisterObjectProperty at the
+    offset (direct). Object, weak, bitfield-bool, enum, fixed-array (indexed accessor) and TArray
+    (TArray<T>@ view: Num, [i], Add, RemoveAt, Empty) fields via generic accessors (validity checked).
+  - UFunctions: generic thunk, parameter block from UStruct::InitializeStruct / DestroyStruct
+    (exported), ProcessEvent via dispatch::CallOriginal (bypasses hooks, like the C API). Out params
+    -> &out, arrays -> array<T> (&in / &out / return). Static functions on the CDO
+    (/Script/Pkg.Default__Class), registered in namespace <Class>.
+  - structs: value types with UScriptStruct::InitializeStruct / CopyScriptStruct / DestroyStruct;
+    size = PropertiesSize aligned to MinAlignment (UStruct+0x44; FVector 12, FTransform 48).
+    FVector/FRotator/FVector2D/FLinearColor/FVector4 get constructors, + - * / and Size/ToString.
+- Native calls: `#pragma native "decl" "mangled symbol"` binds any exported engine function
+  (asCALL_CDECL / asCALL_CDECL_OBJFIRST for "Type::Method"). Verified: APrimalCharacter::IsAlive,
+  GetMaxHealth, AActor::GetDistanceTo(const AActor*), FMath::ClampAngle, FormatIntToHumanReadable.
+- Native mods get the engine through api->script_engine(); their registrations go into a config
+  group per library (removed on unload).
+- Verified in game: field chains (pawn.CharacterMovement.MaxWalkSpeed), static array
+  (CurrentStatusValues[0]), K2_GetActorLocation -> FVector, UGameplayStatics::GetAllActorsOfClass out
+  array, Tags.Add/RemoveAt, enum compare (MovementMode == MOVE_Walking), SpawnActor + SetActorScale3D
+  (giant dodo), FString field write (TamedName), pre-hook on Actor.ReceiveTick with
+  Params.GetFloat("DeltaSeconds"), OnNewObject, hot reload with OnUnload, import between mods,
+  compile errors with file:line:col, 5 s abort. Character.OnLanded is not delivered via ProcessEvent.
