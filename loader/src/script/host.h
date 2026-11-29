@@ -36,4 +36,9 @@ const void* CurrentOwner();       // the running script's owner token, or nullpt
 int CallExternal(void* fn, void (*args)(void* ctx, void* user), void (*ret)(void* ctx, void* user), void* user);
 bool AnyBusy();                   // a script is executing (unloading must wait)
 
+// Declarations of the script API and every game type, for editors (as.predefined). Game thread.
+std::string Predefined();
+// Writes <dir>/as.predefined; false if the script engine is not running.
+bool WritePredefined(const std::string& dir);
+
 }  // namespace script

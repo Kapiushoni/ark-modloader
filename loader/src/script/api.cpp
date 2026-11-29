@@ -267,6 +267,7 @@ std::string DumpSdk(const std::string& filter) {
     std::string dir = s->host.modDir.substr(0, s->host.modDir.rfind('/')) + "/sdk";
     sdk::Result r = sdk::Dump(dir, filter);
     if (!r.ok) { Throw("DumpSdk: " + r.error); return ""; }
+    WritePredefined(dir);
     return r.path;
 }
 

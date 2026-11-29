@@ -411,6 +411,17 @@ void Unload(Script* s) {
 
 int ErrorCount(const Script* s) { return s ? s->errors : 0; }
 
+bool WritePredefined(const std::string& dir) {
+    if (!Init()) return false;
+    std::string text = Predefined();
+    FILE* f = fopen((dir + "/as.predefined").c_str(), "wb");
+    if (!f) return false;
+    fwrite(text.data(), 1, text.size(), f);
+    fclose(f);
+    LOG("script: wrote %s/as.predefined (%zu KB)", dir.c_str(), text.size() / 1024);
+    return true;
+}
+
 const void* CurrentOwner() { return Current(); }
 
 int CallExternal(void* fn, void (*args)(void* ctx, void* user), void (*ret)(void* ctx, void* user), void* user) {

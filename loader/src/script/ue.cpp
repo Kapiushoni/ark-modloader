@@ -143,6 +143,13 @@ void ScanTypes() {
     auto& arr = engine::Objects()->ObjObjects;
     if (arr.NumElements == gScannedObjects) return;
     gScannedObjects = arr.NumElements;
+    // Types unloaded since the last scan (blueprints of a previous map): forget them, unless
+    // they are registered in the script engine (those must keep their name).
+    for (auto it = gNameOf.begin(); it != gNameOf.end();) {
+        if (engine::IsValid(it->first) || gTypes.count(it->first)) { ++it; continue; }
+        gNames.erase(it->second);
+        it = gNameOf.erase(it);
+    }
     for (int i = 0; i < arr.NumElements; ++i) {
         UObj* o = arr.Objects[i].Object;
         if (!o || gNameOf.count(o) || engine::IsCDO(o)) continue;
@@ -1013,6 +1020,155 @@ void PrepareUe(const std::set<std::string>& tokens) {
         gQueue.pop_back();
         SyncMembers(t);
     }
+}
+
+}  // namespace script
+
+// ------------------------------------------------------------------ as.predefined
+// Declarations of everything a script can use, for editors (VS Code "AngelScript Language
+// Server" reads as.predefined from the workspace root). Game types come straight from
+// reflection with the same names and mapping as the on-demand registration above (nothing is
+// registered here); the loader's own API (ark::, mem::, UI::, FString ...) is listed from the
+// engine.
+namespace script {
+namespace {
+
+std::string PreType(UObj* prop, bool param, bool* ok) {
+    const std::string k = engine::TypeOf(prop);
+    static const std::map<std::string, std::string> kNum = {
+        {"Int8Property", "int8"}, {"Int16Property", "int16"}, {"IntProperty", "int"}, {"Int64Property", "int64"},
+        {"UInt16Property", "uint16"}, {"UInt32Property", "uint"}, {"UInt64Property", "uint64"},
+        {"FloatProperty", "float"}, {"DoubleProperty", "double"}, {"BoolProperty", "bool"},
+        {"NameProperty", "FName"}, {"StrProperty", "FString"}, {"TextProperty", "FText"}};
+    auto n = kNum.find(k);
+    if (n != kNum.end()) return n->second;
+    auto named = [&](UObj* u) -> std::string {
+        auto it = u ? gNameOf.find(u) : gNameOf.end();
+        if (it == gNameOf.end() || !engine::IsValid(u)) { *ok = false; return "?"; }
+        return it->second;
+    };
+    if (k == "ByteProperty") return Extra(prop) ? named(Extra(prop)) : "uint8";
+    if (k == "EnumProperty") return named(Extra2(prop));
+    if (k == "ClassProperty") return "UClass@";
+    if (k == "ObjectProperty" || k == "WeakObjectProperty") return named(Extra(prop)) + "@";
+    if (k == "StructProperty") return named(Extra(prop));
+    if (k == "ArrayProperty") {
+        std::string in = Extra(prop) ? PreType(Extra(prop), false, ok) : "?";
+        return param ? "array<" + in + ">" : "TArray<" + in + ">@";
+    }
+    *ok = false;
+    return "?";
+}
+
+bool IsStructName(const std::string& t) {
+    auto it = gNames.find(t);
+    return it != gNames.end() && IsChildOf(reinterpret_cast<UObj*>(it->second->ClassPrivate), gScriptStructClass);
+}
+
+void PreMembers(std::string& o, UObj* u, bool isClass, std::string* statics) {
+    std::set<std::string> seen;
+    for (UObj* f = Children(u); f; f = NextField(f)) {
+        std::string name = Sanitize(engine::Name(f));
+        if (!seen.insert(name).second) continue;
+        bool ok = true;
+        if (engine::IsProperty(f)) {
+            std::string t = PreType(f, false, &ok);
+            if (!ok) continue;
+            o += "    " + t + " " + name + (ArrayDim(f) > 1 ? "[" + std::to_string(ArrayDim(f)) + "]" : "") + ";\n";
+        } else if (isClass && engine::IsFunction(f)) {
+            uint32_t flags = At<uint32_t>(f, kFunc_Flags);
+            if (flags & FUNC_Delegate) continue;
+            std::string ret = "void", args;
+            for (UObj* p = Children(f); p && ok; p = NextField(p)) {
+                if (!engine::IsProperty(p) || !(PFlags(p) & ue4::CPF_Parm)) continue;
+                uint64_t pf = PFlags(p);
+                std::string t = PreType(p, true, &ok);
+                if (!ok) break;
+                if (pf & ue4::CPF_ReturnParm) { ret = t.compare(0, 6, "array<") == 0 ? t + "@" : t; continue; }
+                bool out = (pf & ue4::CPF_OutParm) && !(pf & CPF_ConstParm);
+                bool value = t == "FName" || t == "FString" || t == "FText" || t.compare(0, 6, "array<") == 0 || IsStructName(t);
+                std::string d = out ? t + " &out" : value ? "const " + t + " &in" : t;
+                args += (args.empty() ? "" : ", ") + d + " " + Sanitize(engine::Name(p));
+            }
+            if (!ok) continue;
+            std::string decl = ret + " " + name + "(" + args + ");\n";
+            if (flags & FUNC_Static) *statics += "    " + decl;
+            else o += "    " + decl;
+        }
+    }
+}
+
+std::string Z(const char* c) { return c ? c : ""; }  // AngelScript may return null names
+
+std::string InNs(const std::string& ns, const std::string& decl) {
+    return ns.empty() ? decl + "\n" : "namespace " + ns + " { " + decl + " }\n";
+}
+
+}  // namespace
+
+std::string Predefined() {
+    std::string o = "// ArkModLoader script API for editors: put this file into your mod folder (workspace root).\n"
+                    "// Generated by the game (MODS -> DUMP SDK); game types are named as the script host names them.\n\n";
+    for (asUINT i = 0; i < E->GetObjectTypeCount(); ++i) {
+        asITypeInfo* t = E->GetObjectTypeByIndex(i);
+        if (gNames.count(Z(t->GetName()))) continue;  // game types: written below
+        std::string ns = Z(t->GetNamespace()), name = Z(t->GetName()), body;
+        for (asUINT b = 0; b < t->GetBehaviourCount(); ++b) {
+            asEBehaviours beh;
+            asIScriptFunction* f = t->GetBehaviourByIndex(b, &beh);
+            if (beh != asBEHAVE_CONSTRUCT) continue;
+            std::string d = Z(f->GetDeclaration(false, false, true));
+            body += "    " + name + d.substr(d.find('(')) + ";\n";
+        }
+        for (asUINT m = 0; m < t->GetMethodCount(); ++m)
+            body += "    " + Z(t->GetMethodByIndex(m)->GetDeclaration(false, false, true)) + ";\n";
+        if (t->GetSubTypeCount() > 0) name += "<class T>";
+        std::string cls = "class " + name + " {\n" + body + "}";
+        o += ns.empty() ? cls + "\n" : "namespace " + ns + " {\n" + cls + "\n}\n";
+    }
+    for (asUINT i = 0; i < E->GetFuncdefCount(); ++i) {
+        asITypeInfo* t = E->GetFuncdefByIndex(i);
+        o += InNs(Z(t->GetNamespace()), "funcdef " + Z(t->GetFuncdefSignature()->GetDeclaration(false, false, true)) + ";");
+    }
+    for (asUINT i = 0; i < E->GetGlobalFunctionCount(); ++i) {
+        asIScriptFunction* f = E->GetGlobalFunctionByIndex(i);
+        std::string ns = Z(f->GetNamespace());
+        if (!ns.empty() && gNames.count(ns)) continue;  // StaticClass / static UFunctions: below
+        o += InNs(ns, Z(f->GetDeclaration(false, false, true)) + ";");
+    }
+    o += "\n// ---- game types\n";
+    ScanTypes();
+    std::vector<std::pair<std::string, UObj*>> all(gNames.begin(), gNames.end());
+    std::sort(all.begin(), all.end());
+    for (auto& entry : all) {
+        const std::string& name = entry.first;
+        UObj* u = entry.second;
+        if (!engine::IsValid(u)) continue;
+        UObj* meta = reinterpret_cast<UObj*>(u->ClassPrivate);
+        if (IsChildOf(meta, gEnumClass)) {
+            o += "enum " + name + " {";
+            auto& names = At<ue4::TArray<uint8_t>>(u, kEnum_Names);
+            std::set<std::string> seen;
+            for (int i = 0; i < names.Num; ++i) {
+                std::string v = engine::NameToString(*reinterpret_cast<const ue4::FName*>(names.Data + i * 16));
+                size_t c = v.rfind("::");
+                v = Sanitize(c == std::string::npos ? v : v.substr(c + 2));
+                if (!seen.insert(v).second) continue;
+                o += (seen.size() > 1 ? ", " : " ") + v + " = " + std::to_string(int(*reinterpret_cast<const int64_t*>(names.Data + i * 16 + 8)));
+            }
+            o += " }\n";
+            continue;
+        }
+        bool isClass = IsChildOf(meta, gClassClass);
+        UObj* super = Super(u);
+        auto sn = super && engine::IsValid(super) ? gNameOf.find(super) : gNameOf.end();
+        std::string statics;
+        o += "class " + name + (sn != gNameOf.end() ? " : " + sn->second : "") + " {\n";
+        PreMembers(o, u, isClass, &statics);
+        o += "}\n";
+        if (isClass) o += "namespace " + name + " {\n    UClass@ StaticClass();\n" + statics + "}\n";
+    }
+    return o;
 }
 
 }  // namespace script

@@ -21,7 +21,10 @@
 
 Язык: [AngelScript 2.39](https://www.angelcode.com/angelscript/sdk/docs/manual/doc_script.html) —
 синтаксис как у C++/C#, статическая типизация, классы, интерфейсы, лямбды (`function(...) { }`).
-Подсветка синтаксиса в VS Code: расширение «AngelScript Language Server» (типы игры оно не знает).
+**Автодополнение в VS Code:** расширение «AngelScript Language Server» + файл `as.predefined`.
+Его пишет игра: меню MODS → DUMP SDK → `ArkMods/sdk/as.predefined` (все классы, поля и функции
+игры с именами, как их видит скрипт, плюс `ark::`, `mem::`, `UI::`). Скопируй его в корень папки
+мода, открытой в VS Code.
 
 ### Жизненный цикл
 ```cpp

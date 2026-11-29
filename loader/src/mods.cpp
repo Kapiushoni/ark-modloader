@@ -1064,6 +1064,7 @@ int SvcBusy() { return script::AnyBusy(); }
 int SvcDumpSdk(const char* filter) {
     sdk::Result r = sdk::Dump(gModsDir + "/sdk", filter ? filter : "");
     if (!r.ok) LOGE("sdk dump failed: %s", r.error.c_str());
+    if (r.ok) script::WritePredefined(gModsDir + "/sdk");
     return r.ok;
 }
 const char* SvcLang() { return i18n::Lang().c_str(); }
