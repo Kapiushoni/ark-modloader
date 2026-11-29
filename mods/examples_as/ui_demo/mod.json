@@ -1,0 +1,1 @@
+{ "id": "example_ui", "name": "UI Demo", "version": "0.1.0", "scripts": "main.as", "dependencies": { "arkml.ui": "^1.0" } }

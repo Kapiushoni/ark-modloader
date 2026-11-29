@@ -24,8 +24,11 @@
 #include "hook.h"
 #include "log.h"
 #include "lua_runtime.h"
+#include "arkml_services.h"
+#include "i18n.h"
 #include "manifest.h"
 #include "pak.h"
+#include "sdk.h"
 #include "script/host.h"
 #include <angelscript.h>
 #include "ui.h"
@@ -93,6 +96,8 @@ void Refresh(Config& c) {
 }
 
 // ------------------------------------------------------------------ registry
+struct Range { float min, max, step; };
+
 // A mod is a folder ArkMods/<folder>/ with a mod.json. While loaded it has one or more parts;
 // each part has its own owner token (library base address / script object) that everything it
 // registers through the API is attributed to.
@@ -126,7 +131,7 @@ struct Mod {
     int generation = 0;
     std::vector<Part> parts;
     Config cfg;
-    std::map<std::string, ui::Setting> ranges;  // declared ranges of numeric settings (per load)
+    std::map<std::string, Range> ranges;  // declared ranges of numeric settings (per load)
 
     bool Owns(const void* owner) const {
         if (!owner) return false;
@@ -221,6 +226,15 @@ void SaveEnabled() {
     }
 }
 
+// ------------------------------------------------------------------ services
+struct ServiceEntry { const void* ptr; const void* owner; };
+std::map<std::string, ServiceEntry> gServices;
+
+void RemoveServices(const void* owner) {
+    for (auto it = gServices.begin(); it != gServices.end();)
+        it = it->second.owner == owner ? gServices.erase(it) : std::next(it);
+}
+
 // ------------------------------------------------------------------ API attribution
 // Functions below are called from mod code; the caller's module identifies the mod.
 #define CALLER_MOD() ByOwner(OwnerOf(__builtin_return_address(0)))
@@ -274,7 +288,7 @@ void ConfigWrite(Mod* m, const std::string& key, const std::string& value) {
 
 void DeclareRange(Mod* m, const std::string& key, float min, float max, float step) {
     if (!m || !(max >= min)) return;
-    m->ranges[key] = ui::Setting{key, "", true, min, max, step > 0 ? step : 0};
+    m->ranges[key] = Range{min, max, step > 0 ? step : 0};
 }
 
 __attribute__((noinline)) const char* ApiConfigString(const char* key, const char* def) {
@@ -313,6 +327,20 @@ __attribute__((noinline)) void ApiConfigSet(const char* key, const char* value) 
 
 __attribute__((noinline)) int ApiUiWindow(const char* title) {
     return ui::NewWindow(title, OwnerOf(__builtin_return_address(0)));
+}
+
+__attribute__((noinline)) void ApiProvideService(const char* name, const void* service) {
+    std::lock_guard<std::recursive_mutex> l(gMu);
+    if (!name || !*name) return;
+    const void* owner = OwnerOf(__builtin_return_address(0));
+    auto it = gServices.find(name);
+    if (it != gServices.end() && it->second.owner != owner && service) {
+        LOGE("service \"%s\" is already provided by another mod", name);
+        return;
+    }
+    if (service) gServices[name] = ServiceEntry{service, owner};
+    else gServices.erase(name);
+    LOG("service \"%s\" %s", name, service ? "provided" : "withdrawn");
 }
 
 __attribute__((noinline)) const char* ApiModDir() {
@@ -419,6 +447,8 @@ ArkModAPI MakeApi() {
     // v4
     a.mod_dir = ApiModDir;
     a.script_engine = []() -> void* { return script::Init() ? script::Engine() : nullptr; };
+    a.provide_service = ApiProvideService;
+    a.get_service = [](const char* name) { return Service(name); };
     return a;
 }
 
@@ -444,6 +474,8 @@ void DropRegistrations(const void* owner) {
     dispatch::RemoveOwner(owner);
     ui::RemoveOwner(owner);
     events::RemoveOwner(owner);
+    std::lock_guard<std::recursive_mutex> l(gMu);
+    RemoveServices(owner);
 }
 
 // Undoes the mod's parts (newest first). Returns false if one of them cannot be unloaded live.
@@ -951,66 +983,122 @@ void SetEnabled(const std::string& id, bool enabled) {
     Sync();
 }
 
-void RestoreToggle(const void* owner, const std::string& label, int* value) {
-    std::lock_guard<std::recursive_mutex> l(gMu);
-    Mod* m = ByOwner(owner);
-    if (!m || !value) return;
-    Refresh(m->cfg);
-    auto it = m->cfg.kv.find("toggle." + label);
-    if (it != m->cfg.kv.end()) *value = (it->second == "1" || it->second == "true" || it->second == "on") ? 1 : 0;
-}
-
-void SaveToggle(const void* owner, const std::string& label, int value) {
-    std::lock_guard<std::recursive_mutex> l(gMu);
-    if (Mod* m = ByOwner(owner)) ConfigWrite(m, "toggle." + label, value ? "1" : "0");
-}
-
 const std::string& Dir() { return gModsDir; }
 
-std::vector<ui::Setting> Settings(const void* owner) {
-    std::lock_guard<std::recursive_mutex> l(gMu);
-    std::vector<ui::Setting> out;
-    Mod* m = ByOwner(owner);
-    if (!m) return out;
-    Refresh(m->cfg);
-    for (const std::string& k : m->cfg.order) {
-        if (k.compare(0, 7, "toggle.") == 0) continue;
-        auto r = m->ranges.find(k);
-        ui::Setting s = r != m->ranges.end() ? r->second : ui::Setting{k, "", false, 0, 0, 0};
-        s.key = k;
-        s.value = m->cfg.kv[k];
-        out.push_back(s);
-    }
-    return out;
-}
+// ------------------------------------------------------------------ the "loader" service
+namespace {
 
-void SaveSetting(const void* owner, const std::string& key, const std::string& value) {
-    std::lock_guard<std::recursive_mutex> l(gMu);
-    if (Mod* m = ByOwner(owner)) ConfigWrite(m, key, value);
-}
+struct ModSnapshot {
+    std::string id, name, version, note;
+    std::vector<const void*> owners;
+};
+std::vector<ModSnapshot> gSnap;
+std::vector<std::pair<std::string, std::string>> gSettingsSnap;
 
-std::vector<ui::ModRow> PanelRows() {
+int SvcMods(ArkModInfo* out, int max) {
     std::lock_guard<std::recursive_mutex> l(gMu);
-    std::vector<ui::ModRow> rows;
+    gSnap.clear();
+    std::vector<ArkModInfo> infos;
     for (auto& m : gMods) {
         if (!m->present && !m->loaded) continue;
-        std::string note = m->note;
         int errors = 0;
         for (const Part& p : m->parts) {
             if (p.kind == Part::Lua) errors += luart::ErrorCount(p.script);
             if (p.kind == Part::Script) errors += script::ErrorCount(p.as);
         }
+        std::string note = m->note;
         if (note.empty() && errors > 0) note = "script errors - see loader.log";
         bool settings = false;
         if (m->loaded) {
             Refresh(m->cfg);
             for (const std::string& k : m->cfg.order) settings |= k.compare(0, 7, "toggle.") != 0;
         }
-        ui::ModRow r{m->id, m->name, m->enabled, m->loaded, note, {}, settings};
-        for (const Part& p : m->parts) r.owners.push_back(p.owner);
-        rows.push_back(r);
+        ModSnapshot snap{m->id, m->name, m->man.version, note, {}};
+        for (const Part& p : m->parts)
+            if (p.owner) snap.owners.push_back(p.owner);
+        gSnap.push_back(std::move(snap));
+        infos.push_back(ArkModInfo{nullptr, nullptr, nullptr, m->enabled, m->loaded, nullptr, errors, settings, nullptr, 0});
     }
-    return rows;
+    int n = int(infos.size());
+    for (int i = 0; i < n && i < max; ++i) {
+        ArkModInfo r = infos[i];
+        ModSnapshot& sn = gSnap[i];
+        r.id = sn.id.c_str();
+        r.name = sn.name.c_str();
+        r.version = sn.version.c_str();
+        r.note = sn.note.c_str();
+        r.owners = sn.owners.data();
+        r.owner_count = int(sn.owners.size());
+        out[i] = r;
+    }
+    return n;
+}
+
+void SvcSetEnabled(const char* id, int enabled) { if (id) SetEnabled(id, enabled != 0); }
+
+int SvcSettings(const void* owner, ArkSettingInfo* out, int max) {
+    std::lock_guard<std::recursive_mutex> l(gMu);
+    gSettingsSnap.clear();
+    Mod* m = ByOwner(owner);
+    if (!m) return 0;
+    Refresh(m->cfg);
+    std::vector<ArkSettingInfo> rows;
+    for (const std::string& k : m->cfg.order) {
+        if (k.compare(0, 7, "toggle.") == 0) continue;
+        gSettingsSnap.push_back({k, m->cfg.kv[k]});
+        auto r = m->ranges.find(k);
+        ArkSettingInfo si{nullptr, nullptr, r != m->ranges.end(), 0, 0, 0};
+        if (si.ranged) si.min = r->second.min, si.max = r->second.max, si.step = r->second.step;
+        rows.push_back(si);
+    }
+    int n = int(rows.size());
+    for (int i = 0; i < n && i < max; ++i) {
+        rows[i].key = gSettingsSnap[i].first.c_str();
+        rows[i].value = gSettingsSnap[i].second.c_str();
+        out[i] = rows[i];
+    }
+    return n;
+}
+
+void SvcSaveSetting(const void* owner, const char* key, const char* value) {
+    std::lock_guard<std::recursive_mutex> l(gMu);
+    if (Mod* m = ByOwner(owner); m && key) ConfigWrite(m, key, value ? value : "");
+}
+
+void SvcRestoreToggle(const void* owner, const char* label, int* value) {
+    std::lock_guard<std::recursive_mutex> l(gMu);
+    Mod* m = ByOwner(owner);
+    if (!m || !value || !label) return;
+    Refresh(m->cfg);
+    auto it = m->cfg.kv.find(std::string("toggle.") + label);
+    if (it != m->cfg.kv.end()) *value = (it->second == "1" || it->second == "true" || it->second == "on") ? 1 : 0;
+}
+
+void SvcSaveToggle(const void* owner, const char* label, int value) {
+    std::lock_guard<std::recursive_mutex> l(gMu);
+    if (Mod* m = ByOwner(owner); m && label) ConfigWrite(m, std::string("toggle.") + label, value ? "1" : "0");
+}
+
+int SvcBusy() { return luart::AnyBusy() || script::AnyBusy(); }
+int SvcDumpSdk(const char* filter) {
+    sdk::Result r = sdk::Dump(gModsDir + "/sdk", filter ? filter : "");
+    if (!r.ok) LOGE("sdk dump failed: %s", r.error.c_str());
+    return r.ok;
+}
+const char* SvcLang() { return i18n::Lang().c_str(); }
+
+const ArkLoaderService kLoaderService = {
+    ARKML_LOADER_SERVICE_VERSION, SvcMods, SvcSetEnabled, SvcSettings, SvcSaveSetting, SvcRestoreToggle,
+    SvcSaveToggle, SvcBusy, SvcDumpSdk, script::CurrentOwner, script::CallExternal, SvcLang};
+
+}  // namespace
+
+const void* Service(const char* name) {
+    if (!name) return nullptr;
+    if (!strcmp(name, "loader")) return &kLoaderService;
+    std::lock_guard<std::recursive_mutex> l(gMu);
+    auto it = gServices.find(name);
+    return it == gServices.end() ? nullptr : it->second.ptr;
 }
 
 }  // namespace mods

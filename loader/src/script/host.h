@@ -30,6 +30,10 @@ Script* Load(const std::string& entryPath, Host host, std::string* err);
 void Unload(Script* s);
 
 int ErrorCount(const Script* s);  // runtime errors so far (shown in the MODS panel)
+
+// For the "loader" service (see arkml_services.h).
+const void* CurrentOwner();       // the running script's owner token, or nullptr
+int CallExternal(void* fn, void (*args)(void* ctx, void* user), void (*ret)(void* ctx, void* user), void* user);
 bool AnyBusy();                   // a script is executing (unloading must wait)
 
 }  // namespace script

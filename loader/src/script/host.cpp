@@ -350,6 +350,8 @@ Script* Load(const std::string& entryPath, Host host, std::string* err) {
     builder.SetIncludeCallback(IncludeCallback, s);
     builder.SetPragmaCallback(PragmaCallback, s);
     int r = builder.StartNewModule(gEngine, s->host.modId.c_str());
+    // Global variable initializers run during the build: they must already know their script.
+    if (r >= 0) gEngine->GetModule(s->host.modId.c_str())->SetUserData(s);
     if (r >= 0) r = builder.AddSectionFromFile(entryPath.c_str());
     if (r >= 0) r = builder.BuildModule();
     gMessages = nullptr;
@@ -408,6 +410,18 @@ void Unload(Script* s) {
 }
 
 int ErrorCount(const Script* s) { return s ? s->errors : 0; }
+
+const void* CurrentOwner() { return Current(); }
+
+int CallExternal(void* fn, void (*args)(void* ctx, void* user), void (*ret)(void* ctx, void* user), void* user) {
+    auto* f = static_cast<asIScriptFunction*>(fn);
+    asIScriptModule* m = f ? f->GetModule() : nullptr;
+    if (!m && f && f->GetDelegateFunction()) m = f->GetDelegateFunction()->GetModule();
+    Script* s = m ? static_cast<Script*>(m->GetUserData()) : nullptr;
+    if (!s || s->dead) return 0;
+    return Call(s, f, [&](asIScriptContext* c) { if (args) args(c, user); },
+                [&](asIScriptContext* c) { if (ret) ret(c, user); }) ? 1 : 0;
+}
 
 bool AnyBusy() { return gBusy > 0; }
 

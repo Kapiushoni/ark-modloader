@@ -18,6 +18,7 @@
 #include "../i18n.h"
 #include "../log.h"
 #include "../sdk.h"
+#include "../ui.h"
 #include "internal.h"
 #include "scriptarray/scriptarray.h"
 
@@ -305,6 +306,7 @@ void RunTimers(Script* s) {
 void DropScript(Script* s) {
     dispatch::RemoveOwner(s);
     events::RemoveOwner(s);
+    ui::RemoveOwner(s);  // the UI mod releases the script functions it holds
     // HookRec / NewObjRec records stay allocated (tiny); their script is dead so they do nothing.
 }
 

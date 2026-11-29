@@ -1,11 +1,8 @@
 // Mod registry: mod folders (ArkMods/<folder>/mod.json), dependency resolution and load order,
 // load / unload / hot-reload, enable state (ArkMods/mods.ini), per-mod settings
-// (ArkMods/<folder>/config.ini) and the ArkModAPI table.
+// (ArkMods/<folder>/config.ini), the ArkModAPI table and the service registry.
 #pragma once
 #include <string>
-#include <vector>
-
-#include "ui.h"
 
 namespace mods {
 
@@ -18,14 +15,8 @@ void Scan();
 
 // Game thread.
 void SetEnabled(const std::string& id, bool enabled);
-std::vector<ui::ModRow> PanelRows();
 
-// Panel toggles are remembered per mod as "toggle.<label> = 0/1" in its config.ini.
-void RestoreToggle(const void* owner, const std::string& label, int* value);
-void SaveToggle(const void* owner, const std::string& label, int value);
-
-// The mod's settings in file order (remembered toggles left out) and writing one back.
-std::vector<ui::Setting> Settings(const void* owner);
-void SaveSetting(const void* owner, const std::string& key, const std::string& value);
+// A service provided by a loaded mod (or the loader's own "loader"), or nullptr.
+const void* Service(const char* name);
 
 }  // namespace mods

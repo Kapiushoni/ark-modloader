@@ -18,7 +18,6 @@
 #include "log.h"
 #include "mods.h"
 #include "script/host.h"
-#include "ui.h"
 
 namespace {
 
@@ -131,7 +130,6 @@ void* LoaderThread(void*) {
         engine::Name(engine::World()).c_str());
     SelfTest();
 
-    if (!ui::Init()) LOGE("in-game MODS panel unavailable (mods still load)");
     if (!events::Init()) LOGE("object creation events unavailable");
     mods::Setup(modsDir, "/data/data/" + pkg + "/files/arkmods_cache", kVersion);
     LOG("watching %s (new, changed and removed mods are applied live)", modsDir.c_str());

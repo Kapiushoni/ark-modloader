@@ -157,6 +157,12 @@ typedef struct ArkModAPI {
        unloaded first). Register only your own types / functions (game types belong to the
        loader). NULL if scripting is unavailable. */
     void*    (*script_engine)(void);
+
+    /* Services: tables of functions mods offer each other by name (see arkml_services.h).
+       provide_service(name, NULL) withdraws yours; a service is also withdrawn when the library
+       that provided it unloads. get_service returns NULL if nobody provides it. */
+    void        (*provide_service)(const char* name, const void* service);
+    const void* (*get_service)(const char* name);
 } ArkModAPI;
 
 #ifdef __cplusplus

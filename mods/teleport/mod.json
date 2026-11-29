@@ -7,5 +7,8 @@
     "ArkModLoader"
   ],
   "loader": ">=1.0",
+  "dependencies": {
+    "arkml.ui": "^1.0"
+  },
   "scripts": "teleport.lua"
 }

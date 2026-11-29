@@ -39,7 +39,10 @@ UObject* (*gStaticLoadObject)(UObject*, UObject*, const TCHAR*, const TCHAR*, ui
 
 }  // namespace
 
+void* (*gResolver)(const char*) = nullptr;
+
 void* Sym(const char* name) {
+    if (gResolver) return gResolver(name);
     if (gLib) return dlsym(gLib, name);
     return elfsym::Lookup(gImage, name);
 }
@@ -49,6 +52,11 @@ static bool Resolve(T& out, const char* name) {
     out = reinterpret_cast<T>(Sym(name));
     if (!out) LOGE("missing symbol %s", name);
     return out != nullptr;
+}
+
+bool InitWithResolver(void* (*sym)(const char*)) {
+    gResolver = sym;
+    return Init(nullptr, nullptr);
 }
 
 bool Init(void* lib, const elfsym::Image* image) {

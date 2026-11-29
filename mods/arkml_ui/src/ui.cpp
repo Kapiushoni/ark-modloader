@@ -12,9 +12,7 @@
 #include "hook.h"
 #include "i18n.h"
 #include "log.h"
-#include "lua_runtime.h"
-#include "mods.h"
-#include "sdk.h"
+#include "shim.h"
 #include "umg.h"
 
 namespace ui {
@@ -550,7 +548,7 @@ void AddMenuEntry() {
 }
 
 void ApplyEnable(void* p) {
-    if (luart::AnyBusy()) { dispatch::Post(ApplyEnable, p, nullptr); return; }  // not while a script runs
+    if (mods::Busy()) { dispatch::Post(ApplyEnable, p, nullptr); return; }  // not while a script runs
     auto* q = static_cast<std::pair<std::string, bool>*>(p);
     mods::SetEnabled(q->first, q->second);
     delete q;
@@ -704,9 +702,8 @@ void ApplyActions() {
             case Action::OpenWindow: ShowWindow(a.id, 1); break;
             case Action::OpenSettings: OpenSettingsWindow(a.owner, a.label); break;
             case Action::DumpSdk: {  // a few seconds on the game thread: the game pauses meanwhile
-                sdk::Result r = sdk::Dump(mods::Dir() + "/sdk", "");
-                if (gSdkRow.state) SetState(gSdkRow, i18n::Tr(r.ok ? "DONE" : "FAILED").c_str(), r.ok ? kOn : kOff);
-                if (!r.ok) LOGE("sdk dump failed: %s", r.error.c_str());
+                bool ok = mods::DumpSdk();
+                if (gSdkRow.state) SetState(gSdkRow, i18n::Tr(ok ? "DONE" : "FAILED").c_str(), ok ? kOn : kOff);
                 break;
             }
             case Action::CloseWindow: ShowWindow(a.id, 0); break;

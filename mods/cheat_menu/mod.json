@@ -7,6 +7,9 @@
     "ArkModLoader"
   ],
   "loader": ">=1.0",
+  "dependencies": {
+    "arkml.ui": "^1.0"
+  },
   "native": [
     "lib/arm64/libcheat_menu.so"
   ]
