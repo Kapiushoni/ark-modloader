@@ -8,6 +8,9 @@
 #include <unistd.h>
 
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <set>
 #include <string>
 
 #include "dispatch.h"
@@ -64,27 +67,83 @@ bool WriteFile(const std::string& path, const std::string& data) {
     return ok && rename(tmp.c_str(), path.c_str()) == 0;
 }
 
-// The Magisk module drops its bundled mods into <app files>/arkml_bundle (with a VERSION file).
-// Copy them into the mods folder once per module version, so mods the user deleted stay deleted
-// until the next module update (the PC installer behaves the same way).
+// Files of the mods bundled with 0.x (single files directly in ArkMods): replaced by mod folders.
+const char* const kLegacyBundled[] = {"libhello_menu.so", "libcheat_menu.so", "lua_example.lua",
+                                      "spawner.lua", "teleport.lua", "rates.lua"};
+
+bool SafeRelPath(const std::string& p) {
+    if (p.empty() || p[0] == '/' || p.find('\\') != std::string::npos) return false;
+    size_t i = 0;
+    while (i <= p.size()) {
+        size_t j = p.find('/', i);
+        if (j == std::string::npos) j = p.size();
+        std::string part = p.substr(i, j - i);
+        if (part == "..") return false;
+        i = j + 1;
+    }
+    return true;
+}
+
+void MkdirsFor(const std::string& file) {
+    for (size_t i = 1; (i = file.find('/', i)) != std::string::npos; ++i) mkdir(file.substr(0, i).c_str(), 0770);
+}
+
+// Deletes the files of a mod folder except settings (*.ini), so a bundled mod is replaced cleanly.
+void ClearModFolder(const std::string& dir) {
+    DIR* d = opendir(dir.c_str());
+    if (!d) return;
+    while (dirent* e = readdir(d)) {
+        std::string n = e->d_name;
+        if (n == "." || n == "..") continue;
+        std::string p = dir + "/" + n;
+        struct stat st{};
+        if (lstat(p.c_str(), &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) { ClearModFolder(p); rmdir(p.c_str()); }
+        else if (n.size() < 4 || n.compare(n.size() - 4, 4, ".ini") != 0) unlink(p.c_str());
+    }
+    closedir(d);
+}
+
+// Extracts an uncompressed ustar archive of mod folders (<id>/mod.json, <id>/...) into modsDir.
+int ExtractBundle(const std::string& tar, const std::string& modsDir) {
+    std::set<std::string> cleared;
+    int files = 0;
+    for (size_t off = 0; off + 512 <= tar.size();) {
+        const char* h = tar.data() + off;
+        if (!h[0]) break;  // end of archive
+        std::string name(h, strnlen(h, 100)), prefix(h + 345, strnlen(h + 345, 155));
+        if (!prefix.empty()) name = prefix + "/" + name;
+        size_t size = strtoull(std::string(h + 124, 12).c_str(), nullptr, 8);
+        char type = h[156];
+        off += 512;
+        if (off + size > tar.size()) break;
+        if ((type == '0' || type == 0) && SafeRelPath(name) && name.find('/') != std::string::npos) {
+            std::string folder = name.substr(0, name.find('/'));
+            if (cleared.insert(folder).second) ClearModFolder(modsDir + "/" + folder);
+            std::string path = modsDir + "/" + name;
+            MkdirsFor(path);
+            if (WriteFile(path, tar.substr(off, size))) ++files;
+            else LOGE("bundled mod file %s: write failed", name.c_str());
+        }
+        off += (size + 511) / 512 * 512;
+    }
+    return files;
+}
+
+// The Magisk module drops its bundled mods into <app files>/arkml_bundle (with a VERSION file):
+// bundle.tar holds the mod folders. Install them once per module version, so mods the user
+// deleted stay deleted until the next module update (the PC installer behaves the same way).
 void SeedBundledMods(const std::string& bundleDir, const std::string& modsDir) {
     std::string ver = ReadFile(bundleDir + "/VERSION");
     if (ver.empty()) return;
     const std::string marker = modsDir + "/.bundled_version";
     if (ReadFile(marker) == ver) return;
-    int copied = 0;
-    if (DIR* d = opendir(bundleDir.c_str())) {
-        while (dirent* e = readdir(d)) {
-            std::string n = e->d_name;
-            if (n[0] == '.' || n == "VERSION") continue;
-            std::string data = ReadFile(bundleDir + "/" + n);
-            if (!data.empty() && WriteFile(modsDir + "/" + n, data)) ++copied;
-            else LOGE("bundled mod %s: copy failed", n.c_str());
-        }
-        closedir(d);
-    }
+    std::string tar = ReadFile(bundleDir + "/bundle.tar");
+    if (tar.empty()) { LOGE("Magisk module %s: bundle.tar missing", ver.c_str()); return; }
+    for (const char* f : kLegacyBundled) unlink((modsDir + "/" + f).c_str());
+    int files = ExtractBundle(tar, modsDir);
     WriteFile(marker, ver);
-    LOG("installed %d bundled mod file(s) from the Magisk module %s", copied, ver.c_str());
+    LOG("installed %d bundled mod file(s) from the Magisk module %s", files, ver.c_str());
 }
 
 // libUE4 is loaded by the game's Java code. In the game's own linker namespace dlopen finds it;

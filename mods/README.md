@@ -1,181 +1,189 @@
-# Как писать моды для ArkModLoader (API v2)
+# Как писать моды для ArkModLoader 1.0
 
-Мод — это `.so` под **arm64-v8a**, которая экспортирует:
+Мод — папка в `ArkMods/` с файлом `mod.json` (формат: **[MANIFEST.md](MANIFEST.md)**). В моде может быть:
 
-```cpp
-#include <arkmod.h>   // loader/include/arkmod.h
+| часть | что это | раздел |
+|---|---|---|
+| `"scripts": "main.as"` | скрипт на AngelScript с прямым доступом к типам игры | [Скрипты](#скрипты-angelscript) |
+| `"native": ["lib/arm64/x.so"]` | библиотеки на C++ (NDK, arm64) | [Нативные моды](#нативные-моды-c) |
+| `"paks": ["paks/x.pak"]` | ассеты и блюпринты | [Паки](#паки-ассеты-и-блюпринты) |
 
-extern "C" __attribute__((visibility("default"))) const char* ArkMod_Name() { return "My Mod"; }
+Загрузчик сам по себе почти ничего не умеет: он собирает моды, грузит их в правильном порядке, перезагружает
+при изменении файлов и связывает друг с другом. Работа с игрой — в самих модах, через типы игры.
+Даже меню MODS — это мод (`arkml.ui`), и моды, которым нужен интерфейс, зависят от него.
 
-extern "C" __attribute__((visibility("default"))) int ArkMod_Init(const ArkModAPI* api) {
-    if (api->version < 2) return 1;
-    api->ui_toggle("MY CHEAT", &gEnabled);          // строка ON/OFF в меню MODS
-    api->on_tick(MyTick, nullptr);                  // каждый кадр
-    return 0;                                       // 0 = успех
-}
-
-// Необязательно: вернуть всё как было перед выгрузкой/перезагрузкой мода.
-extern "C" __attribute__((visibility("default"))) void ArkMod_Shutdown() { ... }
-```
-
-## Куда класть
-`/sdcard/Android/data/com.studiowildcard.wardrumstudios.ark/files/ArkMods/`
-
-| Файл | Что это |
-|---|---|
-| `libmy_mod.so` | сам мод |
-| `my_mod.ini` | настройки мода, создаётся автоматически |
-| `mods.ini` | какие моды включены (`1`/`0`) |
-| `loader.log` | лог загрузчика и модов |
-
-## Что происходит «на ходу» (без перезапуска игры)
-- **Новый `.so`** в папке загружается через несколько секунд.
-- **Изменённый `.so`**: мод выгружается (вызывается `ArkMod_Shutdown`) и загружается новая версия.
-- **Удалённый `.so`** выгружается.
-- **Правка `my_mod.ini`** подхватывается в течение секунды.
-- **Меню MODS** (пункт под EXIT в главном меню и кнопка сверху в игре): строка с названием мода включает или выключает его, под ней идут переключатели самого мода.
-
-При выгрузке загрузчик сам удаляет всё, что мод зарегистрировал через API: хуки функций, тики, задачи, отрисовку, касания и переключатели.
-**Исключение:** мод, который вызвал `inline_hook`, на ходу не выгружается. Изменения для него применятся после перезапуска игры, а в меню будет пометка.
-
-## Настройки
-```cpp
-float speed = api->config_float("fly_speed", 1200.f);   // в файле появится "fly_speed = 1200"
-const char* s = api->config_string("text", "hello");     // указатель живёт до следующего чтения: копируй
-```
-Если ключа нет в файле, он дописывается со значением по умолчанию. Так пользователь видит, что можно настроить.
-
-## Интерфейс
-- `ui_toggle(label, &int)`: переключатель в меню MODS. Мод сам читает значение в тике. Загрузчик запоминает выбор пользователя (`toggle.<label> = 0/1` в `<мод>.ini`) и восстанавливает его при следующей загрузке мода.
-- `on_draw(fn, user)`: рисовать поверх HUD каждый кадр через `draw_rect` и `draw_text` (только ASCII, координаты в пикселях экрана).
-- `on_touch(fn, user)`: касания. Верни `1` на `phase == 0` (нажатие), и это касание (движение и отпускание) достанется тебе, а не игре.
-
-## Правила
-- `ArkMod_Init`, `ArkMod_Shutdown`, хуки, тики, отрисовка и касания выполняются в игровом потоке, там можно вызывать функции движка.
-- Пути функций пишутся так же, как в логе: `/Script/Engine.Actor.ReceiveBeginPlay`. Без `/` в начале путь работает как суффикс: `MainMenuUI_C.Construct`.
-- Pre-хук, который вернул `0`, отменяет вызов оригинальной функции.
-- Примеры: `hello_menu` (настройки и восстановление при выгрузке), `cheat_menu` (переключатели, отрисовка, касания).
-
-## Сборка
-Добавь имя мода в `foreach(mod ...)` в `loader/CMakeLists.txt` и выполни `cmake --build loader/build`.
-Готовая `.so` появится в `loader/build/mods/`, а `tools/deploy.sh` скопирует её в игру. Чтобы обновить один мод без перезапуска игры, достаточно `adb push` нового файла в папку `ArkMods`.
-
-Моды рассчитаны на одиночную игру и неофициальные серверы.
+Папка: `/sdcard/Android/data/com.studiowildcard.wardrumstudios.ark/files/ArkMods/`.
+Лог: `ArkMods/loader.log` (ошибки скриптов — с файлом, строкой и стеком вызовов).
 
 ---
 
-# Lua-моды (без компилятора)
+## Скрипты (AngelScript)
 
-Lua-мод — это обычный текстовый файл `имя.lua` в той же папке `ArkMods`. Собирать ничего не нужно.
-Сохранил файл, и мод через пару секунд перезагрузился. Ошибки пишутся в `loader.log` с номером строки, игра от них не падает.
-Пример: `mods/lua_example/lua_example.lua`.
+Язык: [AngelScript 2.39](https://www.angelcode.com/angelscript/sdk/docs/manual/doc_script.html) —
+синтаксис как у C++/C#, статическая типизация, классы, интерфейсы, лямбды (`function(...) { }`).
+Подсветка синтаксиса в VS Code: расширение «AngelScript Language Server» (типы игры оно не знает).
 
-```lua
-MOD_NAME = "My Lua Mod"                       -- название в меню MODS
-
-local fast = ark.toggle("FAST RUN")           -- переключатель в меню (fast.on = true/false)
-local mul  = ark.config("multiplier", 2)      -- настройка из my_lua_mod.ini
-
-ark.on_tick(function()                        -- каждый кадр
-  local pawn = ark.player()                   -- твой персонаж (или nil)
-  if pawn and fast.on then
-    pawn.CharacterMovement.MaxWalkSpeed = 600 * mul   -- любое поле по имени
-  end
-end)
-
-function shutdown()                           -- перед выгрузкой/перезагрузкой: верни как было
-end
-```
-
-## Функции `ark`
-| Функция | Что делает |
-|---|---|
-| `ark.log(...)` / `print(...)` | запись в лог |
-| `ark.config(key, default [, min, max, step])` | настройка из `<мод>.ini`; тип как у `default` (число / строка / true-false). Для чисел можно задать диапазон и шаг для окна SETTINGS |
-| `ark.toggle(label [, default])` | переключатель в меню MODS, значение в `t.on` |
-| `ark.on_tick(fn)` | `fn()` каждый кадр |
-| `ark.on_draw(fn)` | `fn(w, h)` каждый кадр, внутри можно `ark.draw_rect(x,y,w,h, r,g,b,a)` и `ark.draw_text(text, x,y, scale, r,g,b)` |
-| `ark.on_touch(fn)` | `fn(phase, finger, x, y)`; верни `true` на `phase == 0`, чтобы забрать касание у игры |
-| `ark.hook(path, pre, post)` | перехват функции игры: `pre(self, params)` / `post(self, params)`; `pre` вернул `false` — оригинал не вызывается |
-| `ark.player()`, `ark.controller()` | твой персонаж и контроллер |
-| `ark.world()`, `ark.world_name()` | текущий мир |
-| `ark.find(path)` | объект или класс по пути, например `"/Script/Engine.Actor"` |
-| `ark.objects(class [, limit])` | все живые объекты класса (класс — объект или путь) |
-| `ark.time()` | секунды (монотонно) |
-| `ark.window(title)` | своё окно в стиле игры (см. ниже) |
-| `ark.delay(sec, fn)`, `ark.every(sec, fn)` → id, `ark.cancel(id)` | таймеры (по кадрам игры: пока игра стоит, например при загрузке, они ждут) |
-| `ark.on_new_object(class, fn)` | `fn(obj)` для каждого нового объекта этого класса (или подкласса), в следующем кадре после создания |
-| `ark.load(path)` | найти объект или загрузить его из пакетов игры (`"/Game/.../Dodo_Character_BP.Dodo_Character_BP_C"`) |
-| `ark.spawn(class, x, y, z [, yaw])` | заспавнить актора (класс — объект или путь), вернёт его или `nil` |
-| `ark.dump_sdk([filter])` | дамп SDK в `ArkMods/sdk/` (см. ниже) |
-| `ark.save_config(key, value)` | записать настройку в `<мод>.ini` (остальные строки сохраняются) |
-| `ark.lang()` | язык интерфейса загрузчика: `"en"` или `"ru"` — чтобы сделать мод на двух языках |
-
-## Объекты игры
-- `obj.Свойство` и `obj.Свойство = значение` читают и пишут поле по имени: числа, bool, объекты, enum, `FName`, `FText`, структуры.
-- Структуры читаются как ссылка (`loc.X`, `move.Velocity.Z = 0`), а присваиваются таблицей (`obj.Color = {R=1, G=0, B=0, A=1}`).
-- Статические массивы: `obj:get("CurrentStatusValues", 0)` / `obj:set("CurrentStatusValues", 100, 0)`. Индексы с 0.
-- `TArray`: `obj.Arr` — копия-таблица (индексы с 1, `#obj.Arr` — длина); `obj:get("Arr", i)` / `obj:set("Arr", v, i)` — один элемент на месте (индексы с 0);
-  `obj.Arr = {a, b, c}` — заменить массив целиком (для чисел, bool, enum, объектов, `FName` и структур из них).
-- `obj:Функция{Param = 1}` или `obj:Функция(1, 2)` вызывает функцию игры. Возвращает `ReturnValue` и таблицу всех параметров.
-- `obj:valid()`, `obj:name()`, `obj:path()`, `obj:class()`, `obj:class_name()`, `obj:is_a(classOrPath)`.
-- Обращение к уничтоженному объекту выдаёт ошибку Lua, а не падение игры.
-
-## Окна (API v3)
-
-Мод может сделать своё окно из виджетов самой игры, в том же стиле, что и панель MODS.
-Окно появляется в панели MODS под модом строкой «OPEN >», его можно открыть и из кода.
-Одновременно открыто одно окно (или панель). При выгрузке мода его окна исчезают сами.
-
-```lua
-local w = ark.window("Teleport")
-local info = w:label("Saved point: none")          -- надпись
-w:button("SAVE POINT", function() ... end)         -- кнопка
-local god = w:check("GOD MODE", false, function(on) ... end)        -- ON/OFF, god.on
-local speed = w:number("SPEED", 1, 10, 0.5, 2, function(v) ... end) -- min, max, step, value; speed.value
-info:set_text("Saved point: 100, 200")
-w:show()  w:hide()  w:toggle()  w:visible()  w:set_title("...")
-```
-
-На C++ то же самое через `api->ui_window`, `ui_label`, `ui_button`, `ui_check`, `ui_number`,
-`ui_set_text`, `ui_show`, `ui_visible` (см. `arkmod.h`). Значения переключателей и чисел хранит мод
-(`int*` / `float*`): окно показывает их изменения само.
-
-## Настройки в панели (SETTINGS)
-
-У каждого мода, у которого в `<мод>.ini` есть настройки, в панели MODS появляется строка
-«SETTINGS >». Окно настроек загрузчик собирает сам из ini: числа меняются кнопками −/+,
-`true/false`, `on/off`, `yes/no` показываются как ON/OFF, текстовые значения — только для чтения.
-Изменения сразу записываются в ini, а моды и так перечитывают настройки на лету.
-
-Шаг −/+ загрузчик подбирает по значению. Чтобы задать точно:
+### Жизненный цикл
 ```cpp
-api->config_range("fly_speed", 100, 5000, 100);   // C++, вызывать в ArkMod_Init
+void OnLoad()          { }   // после загрузки (необязательно)
+void OnTick(float dt)  { }   // каждый кадр, dt — секунды с прошлого кадра (необязательно)
+void OnUnload()        { }   // перед выгрузкой/перезагрузкой: верни игру как было (необязательно)
 ```
-```lua
-local mul = ark.config("jump_multiplier", 3, 1, 10, 0.5)   -- Lua: default, min, max, step
+Глобальные переменные инициализируются при загрузке. Мод перезагружается, когда меняется любой
+его файл (кроме `*.ini`). `#include "other.as"` — файлы из папки мода.
+Весь скриптовый код выполняется в игровом потоке. Вызов дольше 5 секунд прерывается
+(«endless loop?»), исключение (`null`, выход за массив) пишется в лог и не роняет игру.
+
+### Типы игры
+Все классы, структуры и enum игры доступны по именам как в C++ движка:
+
+| в игре (SDK-дамп) | в скрипте |
+|---|---|
+| класс `Actor`, `PrimalDinoCharacter` | `AActor@`, `APrimalDinoCharacter@` (наследники Actor — `A`, остальные — `U`) |
+| класс `CharacterMovementComponent` | `UCharacterMovementComponent@` |
+| структура `Vector`, `Rotator` | `FVector`, `FRotator` (значения) |
+| enum `EMovementMode` | `EMovementMode` (`MOVE_Walking`) |
+| блюпринт `Dodo_Character_BP_C` | `ADodo_Character_BP_C@` (если класс уже загружен) |
+
+Имена полей и функций — из **SDK-дампа**: меню MODS → DUMP SDK → `ArkMods/sdk/sdk.txt`
+(или `ark::DumpSdk("ShooterGame")` из скрипта).
+
+```cpp
+ACharacter@ me = cast<ACharacter>(ark::GetPlayerPawn());
+if (me is null) return;                                   // в главном меню персонажа нет
+me.CharacterMovement.MaxWalkSpeed = 1200;                 // поле — прямо в памяти игры
+FVector at = me.K2_GetActorLocation() + FVector(0, 0, 500);   // UFunction
+me.K2_TeleportTo(at, FRotator(0, 0, 0));
+float hp = cast<APrimalCharacter>(me).MyCharacterStatusComponent.CurrentStatusValues[0];  // массив фикс. размера
+
+array<AActor@> dinos;                                     // out-параметры UFunction -> &out
+UGameplayStatics::GetAllActorsOfClass(me, APrimalDinoCharacter::StaticClass(), dinos);   // static -> Класс::
+
+me.Tags.Add(FName("my_tag"));                             // TArray-поле: Num(), [i], Add, RemoveAt, Empty
+string s = cast<AShooterPlayerController>(ark::GetPlayerController()).GetTimeOfDayString();  // FString -> string
 ```
 
-## Дамп SDK: какие поля и функции есть в игре
+- **Объекты** — указатели (`AActor@`), без подсчёта ссылок, как `UObject*` в C++. Объект может
+  исчезнуть (умер, выгрузилась карта, сборщик мусора): храня его дольше кадра, проверяй
+  `obj.IsValid()`. Поля читаются напрямую, методы и поля-объекты проверяют объект и бросают
+  исключение «object is no longer valid».
+- У каждого объекта: `GetName()`, `GetPathName()`, `GetClass()`, `GetOuter()`, `IsA(UClass@)`,
+  `IsValid()`, `GetAddress()`; у каждого класса — `X::StaticClass()`.
+- **Приведение**: к предку — неявно; к наследнику — `cast<APrimalDinoCharacter>(actor)` (null, если не он).
+- **Структуры** (`FVector`, `FTransform`, ...) — значения с правильным копированием движка.
+  `FVector`, `FRotator`, `FVector2D`, `FLinearColor` дополнительно: конструктор из чисел,
+  `+ - * /`, `Size()`, `ToString()`.
+- **Строки**: `FString`, `FName`, `FText` — типы игры; неявно превращаются в `string` и обратно.
+- Типы и члены регистрируются **по требованию**: загрузчик смотрит, какие имена встречаются в
+  файлах мода. Поэтому имя поля в строке (`"MaxWalkSpeed"`) его не зарегистрирует — для полей по
+  имени из таблиц есть `ark::FieldAddress`.
+- Не поддерживаются (пока): `TMap`, `TSet`, делегаты, интерфейсы, soft-ссылки — такие поля и
+  функции с такими параметрами просто не видны.
 
-Панель MODS → внизу **DUMP SDK** (или `ark.dump_sdk()` в Lua). Загрузчик записывает в
-`ArkMods/sdk/sdk.txt` все классы, структуры и enum'ы, которые сейчас загружены, с типами,
-смещениями и размерами полей и сигнатурами функций:
-
+### Нативные функции движка
+Любую экспортированную функцию `libUE4.so` можно вызвать напрямую, указав её объявление и символ:
+```cpp
+#pragma native "bool APrimalCharacter::IsAlive() const" "_ZNK16APrimalCharacter7IsAliveEv"
+#pragma native "float AActor::GetDistanceTo(const AActor@) const" "_ZNK6AActor13GetDistanceToEPKS_"
+#pragma native "FString FMath::FormatIntToHumanReadable(int)" "_ZN5FMath24FormatIntToHumanReadableEi"
 ```
-class PrimalCharacterStatusComponent : ActorComponent {  // /Script/ShooterGame.PrimalCharacterStatusComponent, size 0x11e0
-    0x0960  float                                    CurrentStatusValues[12];  // size 0x30
-    fn void SetMovementMode(enum EMovementMode (uint8) NewMovementMode, uint8 NewCustomMode);  // native callable params 0x2
+`Тип::Имя` — метод (объект передаётся как `this`), иначе — функция в пространстве имён.
+Аргументы: числа, `bool`, объекты (`AActor@`), ссылки (`const FVector &in`); результат также
+`FString`/`FText`. Структуры **по значению** не поддерживаются. Символы: `nm -D libUE4.so` (из APK игры).
+Ошибка в объявлении = падение игры: это прямой вызов, как в C++.
+
+### `ark::` — сервисы загрузчика
+| | |
+|---|---|
+| `print(s)`, `ark::Log(s)` | в `loader.log` с именем мода |
+| `ark::ModId()`, `ark::ModDir()`, `ark::Lang()` (`"en"`/`"ru"`), `ark::Time()` | |
+| `ark::Config(key, def)` | настройка из `config.ini` мода (`string`/`int`/`float`/`bool`); нет ключа — допишется |
+| `ark::SaveConfig(key, value)` | записать настройку (остальные строки файла сохраняются) |
+| `ark::ConfigRange(key, min, max, step)` | диапазон для окна SETTINGS (кнопки −/+) |
+| `ark::Delay(sec, fn)`, `ark::Every(sec, fn)` → id, `ark::Cancel(id)` | таймеры |
+| `ark::Hook("Class.Function", pre, post = null)` | хук UFunction: `bool pre(UObject@ self, ark::Params@ p)` (false — отменить вызов), `void post(...)` |
+| `ark::OnNewObject(UClass@, fn)` | `void fn(UObject@)` для каждого нового объекта класса (кадром позже) |
+| `ark::FindObject(path)`, `ark::LoadObject(path)`, `ark::LoadClass(path)` | `"/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Dodo_Character_BP_C"` |
+| `ark::GetAllObjects(UClass@)` | все живые объекты класса (`array<UObject@>@`) |
+| `ark::SpawnActor(UClass@, x, y, z, yaw = 0)` | |
+| `ark::GetWorld()`, `ark::GetPlayerController()`, `ark::GetPlayerPawn()` | (`UObject@`: приведи `cast<...>`) |
+| `ark::ExecCommand(cmd)`, `ark::DumpSdk(filter = "")` | |
+| `ark::FieldAddress(obj, "Field")` | адрес поля по имени (0 — нет такого) |
+
+`ark::Params` в хуках: `GetFloat/SetFloat`, `GetInt/SetInt`, `GetBool/SetBool`, `GetObject/SetObject`,
+`GetString`, `Address(name)`, `Function`.
+
+`mem::` — сырая память: `ReadI8…ReadU64`, `ReadFloat`, `ReadDouble`, `Write…`, `Symbol(mangled)`,
+`ToObject(addr)` (объект по адресу, если он живой).
+
+### `UI::` — меню MODS и HUD (мод `arkml.ui`)
+В `mod.json`: `"dependencies": { "arkml.ui": "^1.0" }`.
+```cpp
+UI::Control god = UI::Toggle("GOD MODE");          // строка ON/OFF под модом в MODS (выбор запоминается)
+UI::Window win("My Mod");                           // окно, в MODS — строка "OPEN >"
+UI::Control lbl = win.Label("text");
+win.Button("GO", function() { lbl.Text = "clicked"; });
+UI::Control fly = win.Check("FLY", false, function(bool on) { });
+UI::Control speed = win.Number("SPEED", 1, 10, 0.5f, 2, function(float v) { });
+// god.On, fly.On, speed.Value — читать и писать; win.Show() / Hide() / Toggle() / Visible / Title
+UI::OnDraw(function(float w, float h) { UI::DrawRect(10, 10, 200, 30); UI::DrawText("hi", 16, 14); });
+UI::OnTouch(function(int phase, int finger, float x, float y) { return false; });  // true на phase 0 — забрать касание
 ```
-Имена — ровно те, что принимают Lua (`obj.CurrentStatusValues`, `obj:SetMovementMode(5, 0)`) и C API
-(`property_offset`, `find_function`). Blueprint-классы карты (`*_C`) загружаются вместе с миром:
-для полного дампа запускай его в игре, а не в главном меню. `ark.dump_sdk("PrimalDino")` пишет только
-типы, в пути которых есть эта строка (`sdk_PrimalDino.txt`). Пока идёт дамп (несколько секунд),
-игра стоит.
+Чтобы кнопка знала «свои» данные, передавай метод объекта: `win.Button(label, UI::ClickFn(obj.Click))`
+(так сделаны `spawner` и `teleport`).
 
-## Язык
+### Связь модов
+- Функции другого мода: `import int LibAdd(int, int) from "lib_mod_id";` (и `lib_mod_id` в `dependencies`).
+- Общие типы: `shared class` / `shared interface` с одинаковым объявлением в обоих модах.
+- Нативный мод может добавить скриптам свои типы и функции (см. ниже).
 
-Панель MODS переведена на русский. Язык выбирается в `ArkMods/loader.ini`:
-`language = auto` (язык устройства), `en` или `ru`. Моды могут подстраиваться под него через
-`ark.lang()`: см. `mods/spawner/spawner.lua` — `local function T(en, ru) ... end`.
-Шрифт игры поддерживает кириллицу.
+---
+
+## Нативные моды (C++)
+API: [`loader/include/arkmod.h`](../loader/include/arkmod.h) (версия 4), сервисы:
+[`loader/include/arkml_services.h`](../loader/include/arkml_services.h). Шаблон: `template/native/`.
+
+```cpp
+#include <arkmod.h>
+extern "C" __attribute__((visibility("default"))) int ArkMod_Init(const ArkModAPI* api) {
+    if (api->version < 4) return 1;
+    api->on_tick(MyTick, nullptr);           // каждый кадр
+    api->hook_function("Actor.ReceiveBeginPlay", Pre, nullptr, nullptr);
+    return 0;                                // 0 = успех
+}
+extern "C" __attribute__((visibility("default"))) void ArkMod_Shutdown() { /* вернуть всё как было */ }
+```
+- Всё, что мод зарегистрировал через API, загрузчик снимает сам при выгрузке. Мод, вызвавший
+  `inline_hook`, на ходу не выгружается (изменения — после перезапуска игры).
+- `api->mod_dir()` — папка мода; `config_*` — его `config.ini`.
+- `api->script_engine()` — движок AngelScript: зарегистрируй свои функции/типы в `ArkMod_Init`
+  (подключи `angelscript.h` 2.39.0). Они живут, пока загружена библиотека. Так сделан `UI::` в `arkml_ui`.
+- `api->provide_service(name, &table)` / `api->get_service(name)` — таблицы функций для других модов.
+  Сервис `"loader"` даёт список модов и их настройки (так работает меню MODS).
+- Сборка: добавь мод в `loader/CMakeLists.txt` (`foreach(mod ...)`) — готовая `.so` в `loader/build/mods/`;
+  `tools/stage_mods.py` собирает папку мода (`lib/arm64/...` по `mod.json`), `tools/deploy.sh` заливает в игру.
+
+---
+
+## Паки (ассеты и блюпринты)
+`"paks": ["paks/my.pak"]` — загрузчик копирует пак во внутреннюю память игры и монтирует его с
+приоритетом выше паков игры (`1000 + order`). Файлы пака видны движку по их путям:
+- **новые ассеты** — свой путь, например `ShooterGame/Content/Mods/MyMod/X.uasset` → `/Game/Mods/MyMod/X`,
+  дальше `ark::LoadClass("/Game/Mods/MyMod/X.X_C")` и `ark::SpawnActor(...)`;
+- **замена ассета игры** — тот же путь, что в паке игры: пак мода перекрывает его.
+
+Паки игры не зашифрованы и не подписаны (UE 4.17, pak v4). Инструменты:
+```sh
+python -I tools/pak.py list    main.obb Dinos/Dodo/               # прямо из .obb игры
+python -I tools/pak.py extract patch.obb out/ Dinos/Dodo/Dodo_Character_BP
+python -I tools/uasset.py props out/.../Dodo_Character_BP.uasset CharMoveComp
+python -I tools/uasset.py set   out/.../Dodo_Character_BP.uasset CharMoveComp MaxWalkSpeed 400.0
+python -I tools/pak.py create  mods/my_mod/paks/my.pak src/        # src/Mods/MyMod/... -> /Game/Mods/MyMod/...
+```
+Пример целиком — `mods/turbo_dodo` (пак собирает `tools/make_turbo_dodo.py` из файлов игры).
+Совсем новые блюпринты с логикой делаются в редакторе UE 4.17 (проект `ShooterGame`, cook под Android).
+Класс, загруженный в главном меню, сборщик мусора выгрузит при переходе на карту — загружай, когда нужен.
+
+---
+
+Только для одиночной игры и неофициальных серверов.

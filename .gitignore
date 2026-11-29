@@ -20,3 +20,4 @@ backup/
 
 # Mod paks built from game files (tools/make_giant_dodo.py)
 *.pak
+__pycache__/

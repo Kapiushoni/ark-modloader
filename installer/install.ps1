@@ -268,10 +268,18 @@ try {
 
     Step "Копирую моды"
     Adb shell mkdir -p $ModsDir | Out-Null
-    foreach ($m in Get-ChildItem (Join-Path $Root "mods") -File) {
-        Adb push $m.FullName "$ModsDir/$($m.Name)" | Out-Null
-        Say "  $($m.Name)"
+    # Моды версий 0.x лежали отдельными файлами прямо в ArkMods: теперь это папки.
+    Adb shell "cd $ModsDir && rm -f libhello_menu.so libcheat_menu.so lua_example.lua spawner.lua teleport.lua rates.lua" | Out-Null
+    # adb push не умеет создавать подпапки в Android/data (Android 11+): через /data/local/tmp.
+    Adb shell "rm -rf /data/local/tmp/arkml_mods" | Out-Null
+    Adb push (Join-Path $Root "mods") /data/local/tmp/arkml_mods | Out-Null
+    foreach ($m in Get-ChildItem (Join-Path $Root "mods") -Directory) {
+        $id = $m.Name
+        # Файлы мода заменяются, настройки (*.ini) остаются.
+        Adb shell "mkdir -p $ModsDir/$id && cd $ModsDir/$id && find . -type f ! -name '*.ini' -delete && cp -r /data/local/tmp/arkml_mods/$id/. $ModsDir/$id/" | Out-Null
+        Say "  $id"
     }
+    Adb shell "rm -rf /data/local/tmp/arkml_mods" | Out-Null
 } finally { Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue }
 
 if ($NoLaunch) { Say "`nГотово." "Green"; exit 0 }
@@ -293,7 +301,7 @@ if (-not $ok) {
     Fail "Загрузчик не отозвался. Лог выше; удалить: uninstall.bat"
 }
 foreach ($l in ($log -split "`n")) {
-    if ($l -match "ArkModLoader \d|loaded (lua )?mod|ERROR") { Say ("  " + ($l -replace "^.*ArkModLoader: ", "")) }
+    if ($l -match "ArkModLoader \d|loaded '|not loaded|ERROR") { Say ("  " + ($l -replace "^.*ArkModLoader: ", "")) }
 }
 Say "`nГотово! В главном меню под EXIT появится пункт MODS, в игре — кнопка MODS сверху по центру." "Green"
 Say "Моды и их настройки: $ModsDir   (лог: loader.log)"

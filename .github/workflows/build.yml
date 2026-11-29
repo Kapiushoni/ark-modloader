@@ -26,6 +26,11 @@ jobs:
           ndk-version: r27c
           add-to-path: false
 
+      - name: Host tests (mod.json / JSON / version ranges)
+        run: |
+          g++ -std=c++17 -Wall -Iloader/src tests/manifest_test.cpp loader/src/json.cpp loader/src/manifest.cpp -o /tmp/manifest_test
+          /tmp/manifest_test
+
       - name: Configure
         run: >
           cmake -S loader -B loader/build -G "Unix Makefiles"

@@ -1,34 +1,45 @@
 # ArkModLoader
 
 Загрузчик модов для **ARK: Survival Evolved Mobile 2.0.29** (Android, Unreal Engine 4.17).
-Моды можно писать на C++ (`.so`) или на Lua (обычный текстовый файл). Они подключаются и
-обновляются на ходу, без перезапуска игры. В игре появляется кнопка **MODS**: в ней моды и их
-функции включаются и выключаются.
+Мод — это **папка с `mod.json`**: в ней могут быть скрипты на **AngelScript**, нативные библиотеки
+(`.so`) и **pak-файлы** с ассетами и блюпринтами. Загрузчик только собирает моды (зависимости,
+порядок, горячая перезагрузка), а моды работают с игрой напрямую: типы, поля и функции игры
+доступны скриптам как в C++ движка. В игре есть меню **MODS**.
 
-*English: mod loader for ARK Mobile 2.0.29 with C++ and Lua mods, live reload and an in-game MODS
-panel. Install on the MuMu emulator (Windows installer) or on a rooted phone (Magisk/Zygisk module).*
+*English: mod loader for ARK Mobile 2.0.29. A mod is a folder with a mod.json: AngelScript
+scripts with direct access to the game's classes, fields and functions, native libraries and
+.pak files (own assets / blueprints), dependencies and live reload. MuMu emulator (Windows
+installer) or a rooted phone (Magisk/Zygisk module).*
 
 > Только для одиночной игры и неофициальных серверов. Проект не связан со Studio Wildcard.
 > Файлы игры в репозитории и релизах не распространяются.
 
 ## Возможности
-- Моды на **C++** (API в [`loader/include/arkmod.h`](loader/include/arkmod.h)) и на **Lua 5.4**.
-- **Живая перезагрузка:** новый, изменённый или удалённый мод применяется через пару секунд.
-- **Меню MODS** на виджетах UMG в стиле игры: пункт под EXIT в главном меню и кнопка в игре.
-  Включение модов и их переключателей, прокрутка пальцем. Выбор запоминается.
-- **Окна модов** из виджетов игры: надписи, кнопки, переключатели, числа с −/+ (C++ и Lua).
-- **Настройки модов прямо в игре:** окно SETTINGS собирается из `<мод>.ini` автоматически.
-- **Дамп SDK** одной кнопкой: все классы, поля (тип, смещение) и функции игры в `ArkMods/sdk/sdk.txt`.
-- Интерфейс на **русском и английском** (по языку устройства или `language = ru|en` в `ArkMods/loader.ini`).
-- **Настройки** каждого мода в `<мод>.ini`, правки подхватываются сразу.
-- Доступ к движку: хуки UFunction (pre/post, с отменой вызова), поиск объектов, чтение и запись
-  свойств через рефлексию, вызов функций, отрисовка поверх HUD, касания, консольные команды.
+- **Моды-папки с манифестом** `mod.json`: зависимости с версиями (`"arkml.ui": "^1.0"`),
+  необязательные зависимости, `load_after` / `load_before`, нужная версия загрузчика. Понятные
+  причины, если мод не загрузился (нет зависимости, цикл, ошибка в `mod.json` с номером строки).
+  Формат: **[mods/MANIFEST.md](mods/MANIFEST.md)**.
+- **Скрипты на AngelScript** с прямым доступом к игре: `APrimalCharacter`, `UCharacterMovementComponent`,
+  `FVector`, `UGameplayStatics::GetAllActorsOfClass(...)` — классы, структуры, enum, поля и UFunction
+  игры берутся из её рефлексии. Поля читаются и пишутся по смещению, функции вызываются через
+  ProcessEvent, `cast<T>()` проверяется. Любую экспортированную функцию движка можно вызвать
+  напрямую: `#pragma native "bool APrimalCharacter::IsAlive() const" "_ZNK16APrimalCharacter7IsAliveEv"`.
+- **Pak-файлы**: моды добавляют свои ассеты и блюпринты (`/Game/Mods/...`) или заменяют ассеты игры.
+  `tools/pak.py` собирает и распаковывает паки, `tools/uasset.py` правит cooked-ассеты без редактора.
+- **Нативные моды** на C++ ([`loader/include/arkmod.h`](loader/include/arkmod.h)) — могут
+  расширять скрипты своими функциями и предлагать **сервисы** другим модам.
+- **Живая перезагрузка:** новый, изменённый или удалённый мод применяется через пару секунд;
+  моды, зависящие от него, перезагружаются вместе с ним. Ошибки скриптов — с файлом и строкой,
+  зависший скрипт прерывается через 5 с, игра не падает.
+- **Меню MODS** (отдельный мод `arkml.ui`) на виджетах игры: включение модов, их переключатели,
+  окна модов, SETTINGS из `config.ini`, дамп SDK (все классы, поля и функции игры). Русский и английский.
 - Моды в комплекте:
   - **Cheat Menu** — полёт, бессмертие, бесконечные показатели, скорость;
   - **Spawner** — динозавры нужного уровня перед персонажем и ресурсы в инвентарь;
   - **Teleport** — три сохраняемые точки и «вверх на 1000», если застрял;
   - **Rates** — множители XP, приручения, сбора, урона, голода/жажды (на лету);
-  - **Hello Menu** и **Lua Example** — примеры для своих модов.
+  - **Hello Menu**, **Script Example** — примеры; ещё примеры в `mods/examples_as/` и `mods/turbo_dodo/`
+    (pak с изменённым блюпринтом + скрипт).
 
 ## Установка
 
@@ -52,15 +63,18 @@ panel. Install on the MuMu emulator (Windows installer) or on a rooted phone (Ma
 Папка с модами:
 `Android/data/com.studiowildcard.wardrumstudios.ark/files/ArkMods/`
 
-| Файл | Что это |
+| Путь | Что это |
 |---|---|
-| `*.so`, `*.lua` | моды |
-| `<мод>.ini` | настройки мода |
+| `<мод>/mod.json` | описание мода: что в нём есть и что ему нужно |
+| `<мод>/*.as` | скрипты (AngelScript) |
+| `<мод>/lib/arm64/*.so` | нативные библиотеки |
+| `<мод>/paks/*.pak` | ассеты и блюпринты |
+| `<мод>/config.ini` | настройки мода |
 | `mods.ini` | какие моды включены |
 | `loader.log` | лог загрузчика |
 
-Первый свой мод: **[mods/QUICKSTART.md](mods/QUICKSTART.md)** (шаблоны на Lua и C++ в `mods/template/`).
-Полная справка по API: **[mods/README.md](mods/README.md)**.
+Первый свой мод: **[mods/QUICKSTART.md](mods/QUICKSTART.md)** (шаблоны в `mods/template/`).
+Справка по скриптам и API: **[mods/README.md](mods/README.md)**.
 
 ## Сборка
 Нужны Android NDK r27 и CMake.
@@ -71,6 +85,7 @@ cmake -S loader -B loader/build -G "Unix Makefiles" \
 cmake --build loader/build
 tools/make_dist.sh      # dist/ArkModLoader-<версия>.zip   (установщик для MuMu)
 tools/make_magisk.sh    # dist/ArkModLoader-<версия>-magisk.zip
+tools/deploy.sh         # разработка: залить загрузчик и моды в MuMu, перезапустить игру, показать лог
 ```
 То же делает GitHub Actions (`.github/workflows/build.yml`) на каждый push: архивы лежат в артефактах
 сборки. Тег `v<версия>` (совпадающий с `kVersion` в `loader/src/main.cpp`) дополнительно публикует релиз.
@@ -83,6 +98,12 @@ tools/make_magisk.sh    # dist/ArkModLoader-<версия>-magisk.zip
   загрузчик находит через `dl_iterate_phdr` и хеш-таблицы ELF, потому что игра живёт в другом
   linker namespace.
 - Загрузчик перехватывает `UObject::ProcessEvent`, ждёт инициализации движка и загружает моды.
+- Скрипты: один движок AngelScript, по модулю на мод. Типы игры регистрируются по требованию:
+  загрузчик смотрит, какие имена встречаются в скриптах, и регистрирует только их (в игре ~5000
+  типов и ~100 тысяч членов).
+- Паки: движок на Android открывает файлы только относительно папки приложения, поэтому pak мода
+  копируется в `files/arkml_paks/` и монтируется через `FPakPlatformFile::Mount` с приоритетом
+  выше паков игры.
 
 ## Лицензия
 Copyright (C) 2026 Kapiushoni.
@@ -92,7 +113,8 @@ ArkModLoader — свободная программа под лицензией
 программы на её основе должны распространяться под той же лицензией и вместе с исходным кодом.
 
 Сторонний код в репозитории сохраняет свои лицензии (обе совместимы с GPL):
-- `loader/lua/` — Lua 5.4.7, MIT ([loader/lua/LICENSE](loader/lua/LICENSE));
+- `loader/angelscript/` — AngelScript 2.39.0, zlib ([loader/angelscript/LICENSE](loader/angelscript/LICENSE));
+  одно изменение описано в `loader/angelscript/VERSION.txt`;
 - `magisk/zygisk/zygisk.hpp` — Zygisk API, разрешительная лицензия в начале файла.
 
 Версии до 0.9.0 включительно выпускались под MIT; уже скачанные копии остаются под MIT.
