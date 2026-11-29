@@ -13,6 +13,7 @@
 #include "i18n.h"
 #include "log.h"
 #include "shim.h"
+#include "texture.h"
 #include "umg.h"
 
 namespace ui {
@@ -42,7 +43,7 @@ std::vector<Toggle> gToggles;
 // Overlay tree on the game viewport (rooted, shown again after every map load):
 //   gRoot CanvasPanel
 //     gGameBtn  "MODS" button, top centre, in game only (in the main menu a copy of EXIT does it)
-//     gPanel    the MODS panel: a Frame (see BuildFrame) listing mods, their toggles and windows
+//     gMods     the MODS panel (list of mods + BACK / REFRESH / DUMP SDK); a mod's page is a Frame
 //     mod windows: one Frame each, built on first show
 //     gStyleBtn, gStyleText, gStyleScroll  hidden copies of the main menu's EXIT button, its label and the
 //                patch-notes scroll box: the overlay reuses their look
@@ -58,7 +59,8 @@ std::vector<std::pair<UObject*, UObject*>> gMenuMirror;  // (copy, original): me
 
 struct Action {
     enum Kind { Nothing, TogglePanel, ClosePanel, EnableMod, FlipToggle, OpenWindow, CloseWindow,
-                Click, Flip, Step, OpenSettings, DumpSdk } kind = Nothing;
+                Click, Flip, Step, OpenSettings, DumpSdk, SelectMod, TrashMod, ViewMod, Refresh,
+                CloseDetail } kind = Nothing;
     std::string file;
     bool enable = false;
     int* value = nullptr;
@@ -68,6 +70,7 @@ struct Action {
     float dir = 0;  // Step: -1 / +1
 };
 std::map<UObject*, Action> gActions;  // button -> what a tap on it does
+int gFrame = 0;
 std::vector<Action> gPending;         // taps, applied on the next tick (never inside Slate's click)
 
 constexpr float kPanelWidth = 820, kListWidth = kPanelWidth - 2 * 24 - 12;  // minus border padding and scroll bar
@@ -218,13 +221,49 @@ std::vector<UObject*> gDeadFrames;  // frames of removed windows, taken off scre
 bool gClosePanel = false;           // a window was opened (maybe off the game thread): close the panel
 
 // ------------------------------------------------------------------ MODS panel
-Frame gPanel;
-bool gOpen = false;  // the panel
-std::vector<Row> gRows;
-struct RowKind { bool modRow; int* value; int window; };
-std::vector<RowKind> gRowKinds;
+// Two columns over the game, like the game's own menus:
+//   [ MODS                                          ]   [ BACK     ]
+//   [ [icon] Name [v1.2.0]          [x] [bin] [VIEW] ]   [ REFRESH  ]
+//   [        by Author                               ]   [ DUMP SDK ]
+//   [ ...                                            ]
+//   [ (i) description of the selected mod            ]
+// A row selects the mod (its description goes to the info bar), the box switches it on / off,
+// the bin moves it to ArkMods/.trash (second tap confirms), VIEW opens its page: details, toggles,
+// windows and SETTINGS.
+struct ModRowW {
+    std::string id, name;
+    UObject *outline = nullptr, *bg = nullptr, *check = nullptr, *checkImg = nullptr, *trash = nullptr,
+            *trashImg = nullptr, *view = nullptr, *nameW = nullptr, *byW = nullptr, *icon = nullptr;
+    bool enabled = false, selected = false, armed = false;
+};
+struct ModsPanel {
+    UObject *host = nullptr, *scroll = nullptr, *info = nullptr, *back = nullptr, *refresh = nullptr, *sdk = nullptr;
+} gMods;
+std::vector<ModRowW> gModRows;
+std::vector<ModRow> gModInfo;   // last data the rows were built from
 std::string gRowsKey;
-Row gSdkRow;  // "DUMP SDK" at the end of the panel
+std::string gSelected;          // mod id
+std::string gArmed;             // mod id whose bin was tapped once
+int gArmedFrame = 0;
+std::string gInfoOverride;      // a message for the info bar (DUMP SDK done, ...)
+int gInfoFrame = 0;
+std::string gShownInfo;
+bool gOpen = false;             // the MODS panel (or a mod's page) is open
+
+// A mod's page (VIEW): a Frame like the mod windows.
+Frame gDetail;
+std::string gDetailId, gDetailKey;
+std::vector<Row> gDetailRows;
+std::vector<int*> gDetailValues;  // toggle values in row order (nullptr: not a toggle)
+
+// Colours of the reference design, in sRGB 0..255; UMG takes linear colours (Lin()).
+struct Rgb { float r, g, b, a; };
+float LinC(float c) { c /= 255.f; return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f); }
+Rgb Lin(float r, float g, float b, float a = 1) { return Rgb{LinC(r), LinC(g), LinC(b), a}; }
+const Rgb kOutline = Lin(52, 120, 145, 0.6f), kOutlineSel = Lin(110, 210, 240, 1);
+const Rgb kRowBg = Lin(14, 34, 44, 0.9f), kRowBgSel = Lin(17, 50, 64, 0.95f);
+const Rgb kPanelBg = Lin(9, 24, 32, 0.93f), kBarBg = Lin(6, 18, 25, 0.95f), kBadge = Lin(18, 66, 88, 1);
+const Rgb kViewBg = Lin(12, 38, 50, 1), kTextDim = Lin(150, 175, 188), kVersion = Lin(130, 215, 245);
 
 bool AnyOpen() {
     if (gOpen) return true;
@@ -233,81 +272,415 @@ bool AnyOpen() {
     return false;
 }
 
-void RefreshRows() {
-    std::vector<ModRow> mods = mods::PanelRows();
+UObject* Icon(const std::string& file) { return texture::Load(file.empty() ? "" : file); }
+UObject* UiIcon(const char* name) { return texture::Load(mods::IconsDir() + "/" + name + ".png"); }
+
+UObject* NewImage(UObject* tex, float size) {
+    UObject* box = umg::New(umg::Class("SizeBox"));
+    umg::Call1(box, "SetWidthOverride", size);
+    umg::Call1(box, "SetHeightOverride", size);
+    UObject* img = umg::New(umg::Class("Image"));
+    umg::SetVisibility(img, umg::Vis::HitTestInvisible);
+    if (tex) umg::SetImageTexture(img, tex);
+    umg::AddChild(box, img);
+    return box;
+}
+UObject* ImageOf(UObject* sizeBox) { return umg::ChildCount(sizeBox) ? umg::ChildAt(sizeBox, 0) : nullptr; }
+
+// A flat button (not the game's textured style) with a thin outline around it.
+UObject* Outlined(UObject* content, const Rgb& outline, const Rgb& bg, UObject** button, float padX, float padY) {
+    UObject* border = umg::New(umg::Class("Border"));
+    umg::SetBorderColor(border, outline.r, outline.g, outline.b, outline.a);
+    umg::SetBorderPadding(border, 2, 2, 2, 2);
+    UObject* b = umg::New(umg::Class("Button"));
+    umg::SetPreciseTap(b);
+    umg::SetButtonColor(b, bg.r, bg.g, bg.b, bg.a);
+    UObject* s = umg::AddChild(b, content);
+    umg::SetPadding(s, padX, padY, padX, padY);
+    umg::SetAlign(s, umg::HFill, umg::VCenter);
+    umg::SetAlign(umg::AddChild(border, b), umg::HFill, umg::VFill);
+    if (button) *button = b;
+    return border;
+}
+
+UObject* IconButton(UObject* tex, float size, UObject** button, UObject** image) {
+    UObject* b = umg::New(umg::Class("Button"));
+    umg::SetPreciseTap(b);
+    umg::SetButtonColor(b, 0, 0, 0, 0);
+    UObject* img = NewImage(tex, size);
+    UObject* s = umg::AddChild(b, img);
+    umg::SetPadding(s, 6, 6, 6, 6);
+    *button = b;
+    *image = ImageOf(img);
+    return b;
+}
+
+// Icon from the mod's picture, or a coloured tile with its initial.
+UObject* ModIcon(const ModRow& m, UObject** image) {
+    *image = nullptr;
+    if (UObject* tex = Icon(m.icon)) {
+        UObject* box = NewImage(tex, 88);
+        *image = ImageOf(box);
+        return box;
+    }
+    unsigned h = 2166136261u;
+    for (char c : m.id) h = (h ^ uint8_t(c)) * 16777619u;
+    float hue = float(h % 360) / 60.f, r = 0, g = 0, b = 0, x = 1 - std::fabs(std::fmod(hue, 2.f) - 1);
+    switch (int(hue)) { case 0: r = 1, g = x; break; case 1: r = x, g = 1; break; case 2: g = 1, b = x; break;
+                        case 3: g = x, b = 1; break; case 4: r = x, b = 1; break; default: r = 1, b = x; }
+    UObject* box = umg::New(umg::Class("SizeBox"));
+    umg::Call1(box, "SetWidthOverride", 88.f);
+    umg::Call1(box, "SetHeightOverride", 88.f);
+    UObject* overlay = umg::New(umg::Class("Overlay"));
+    UObject* tile = umg::New(umg::Class("Border"));
+    umg::SetBorderColor(tile, 0.08f + r * 0.3f, 0.08f + g * 0.3f, 0.1f + b * 0.3f, 1);
+    umg::SetAlign(umg::AddChild(overlay, tile), umg::HFill, umg::VFill);
+    std::string initial = m.name.empty() ? "?" : m.name.substr(0, 1);
+    umg::SetAlign(umg::AddChild(overlay, NewText(initial.c_str(), 44)), umg::HCenter, umg::VCenter);
+    umg::AddChild(box, overlay);
+    return box;
+}
+
+// UTF-8 aware: splits `text` into lines of at most `width` characters at spaces.
+std::vector<std::string> Wrap(const std::string& text, size_t width) {
+    std::vector<std::string> lines;
+    std::string line, word;
+    size_t lineLen = 0, wordLen = 0;
+    auto flushWord = [&] {
+        if (wordLen == 0) return;
+        if (lineLen && lineLen + 1 + wordLen > width) { lines.push_back(line); line.clear(); lineLen = 0; }
+        if (lineLen) { line += ' '; ++lineLen; }
+        line += word;
+        lineLen += wordLen;
+        word.clear();
+        wordLen = 0;
+    };
+    for (char c : text) {
+        if (c == ' ' || c == '
+') { flushWord(); if (c == '
+') { lines.push_back(line); line.clear(); lineLen = 0; } continue; }
+        word += c;
+        if ((static_cast<unsigned char>(c) & 0xC0) != 0x80) ++wordLen;
+    }
+    flushWord();
+    if (lineLen) lines.push_back(line);
+    return lines;
+}
+
+std::string OneLine(const std::string& text, size_t width) {
+    std::vector<std::string> l = Wrap(text, width);
+    if (l.empty()) return "";
+    return l.size() == 1 ? l[0] : l[0] + " ...";
+}
+
+std::string ByLine(const ModRow& m) {
+    return m.authors.empty() ? m.id : i18n::Tr("by") + " " + m.authors;
+}
+
+void StyleRow(ModRowW& r) {
+    const Rgb& o = r.selected ? kOutlineSel : kOutline;
+    const Rgb& bg = r.selected ? kRowBgSel : kRowBg;
+    umg::SetBorderColor(r.outline, o.r, o.g, o.b, o.a);
+    umg::SetButtonColor(r.bg, bg.r, bg.g, bg.b, bg.a);
+    Rgb name = r.enabled ? Lin(240, 246, 250) : Lin(120, 130, 136), by = r.enabled ? kTextDim : Lin(90, 100, 106);
+    umg::SetTextColor(r.nameW, name.r, name.g, name.b, 1);
+    umg::SetTextColor(r.byW, by.r, by.g, by.b, 1);
+    if (r.icon) umg::SetImageTint(r.icon, 1, 1, 1, r.enabled ? 1.f : 0.45f);
+    if (r.checkImg) umg::SetImageTexture(r.checkImg, UiIcon(r.enabled ? "check_on" : "check_off"));
+    if (r.trashImg) {
+        if (r.armed) umg::SetImageTint(r.trashImg, 1, 0.35f, 0.3f, 1);
+        else umg::SetImageTint(r.trashImg, 1, 1, 1, r.enabled ? 0.95f : 0.45f);
+    }
+}
+
+void BuildRow(UObject* list, const ModRow& m) {
+    ModRowW r;
+    r.id = m.id;
+    r.name = m.name;
+    r.enabled = m.enabled;
+    UObject* line = umg::New(umg::Class("HorizontalBox"));
+    UObject* s = umg::AddChild(line, ModIcon(m, &r.icon));
+    umg::SetAlign(s, umg::HLeft, umg::VCenter);
+    umg::SetPadding(s, 0, 0, 22, 0);
+
+    UObject* texts = umg::New(umg::Class("VerticalBox"));
+    UObject* top = umg::New(umg::Class("HorizontalBox"));
+    r.nameW = NewText(m.name.c_str(), 32);
+    umg::SetAlign(umg::AddChild(top, r.nameW), umg::HLeft, umg::VCenter);
+    if (!m.version.empty()) {
+        UObject* badge = umg::New(umg::Class("Border"));
+        umg::SetBorderColor(badge, kBadge.r, kBadge.g, kBadge.b, kBadge.a);
+        umg::SetBorderPadding(badge, 10, 2, 10, 2);
+        UObject* v = NewText(("v" + m.version).c_str(), 20);
+        umg::SetTextColor(v, kVersion.r, kVersion.g, kVersion.b);
+        umg::AddChild(badge, v);
+        s = umg::AddChild(top, badge);
+        umg::SetAlign(s, umg::HLeft, umg::VCenter);
+        umg::SetPadding(s, 18, 0, 0, 0);
+    }
+    umg::AddChild(texts, top);
+    r.byW = NewText(ByLine(m).c_str(), 20);
+    umg::SetPadding(umg::AddChild(texts, r.byW), 0, 2, 0, 0);
+    if (!m.note.empty()) {
+        UObject* n = NewText(i18n::Tr(m.note).c_str(), 18);
+        umg::SetTextColor(n, 1, 0.72f, 0.3f);
+        umg::AddChild(texts, n);
+    }
+    s = umg::AddChild(line, texts);
+    umg::SetFill(s, 1);
+    umg::SetAlign(s, umg::HLeft, umg::VCenter);
+
+    s = umg::AddChild(line, IconButton(UiIcon(m.enabled ? "check_on" : "check_off"), 58, &r.check, &r.checkImg));
+    umg::SetAlign(s, umg::HRight, umg::VCenter);
+    s = umg::AddChild(line, IconButton(UiIcon("trash"), 50, &r.trash, &r.trashImg));
+    umg::SetAlign(s, umg::HRight, umg::VCenter);
+    umg::SetPadding(s, 10, 0, 10, 0);
+    UObject* viewText = NewText(i18n::Tr("VIEW").c_str(), 26);
+    UObject* view = Outlined(viewText, kOutlineSel, kViewBg, &r.view, 26, 8);
+    s = umg::AddChild(line, view);
+    umg::SetAlign(s, umg::HRight, umg::VCenter);
+
+    UObject* outline = umg::New(umg::Class("Border"));
+    umg::SetBorderPadding(outline, 2, 2, 2, 2);
+    r.bg = umg::New(umg::Class("Button"));
+    umg::SetPreciseTap(r.bg);
+    s = umg::AddChild(r.bg, line);
+    umg::SetPadding(s, 14, 8, 14, 8);
+    umg::SetAlign(s, umg::HFill, umg::VCenter);
+    umg::SetAlign(umg::AddChild(outline, r.bg), umg::HFill, umg::VFill);
+    r.outline = outline;
+    umg::SetPadding(umg::AddChild(list, outline), 0, 0, 8, 8);
+
+    gActions[r.bg] = Action{Action::SelectMod, m.id};
+    gActions[r.check] = Action{Action::EnableMod, m.id, !m.enabled};
+    gActions[r.trash] = Action{Action::TrashMod, m.id};
+    gActions[r.view] = Action{Action::ViewMod, m.id};
+    r.selected = m.id == gSelected;
+    r.armed = m.id == gArmed;
+    StyleRow(r);
+    gModRows.push_back(r);
+}
+
+void BuildModsPanel() {
+    using namespace umg;
+    gMods = ModsPanel{};
+    // A transparent full-screen button: taps between the panel's parts don't reach the game.
+    gMods.host = New(Class("Button"));
+    SetButtonColor(gMods.host, 0, 0, 0, 0.35f);
+    UObject* canvas = New(Class("CanvasPanel"));
+    UObject* s = AddChild(gMods.host, canvas);
+    SetAlign(s, HFill, VFill);
+    SetPadding(s, 0, 0, 0, 0);
+
+    // Left: the list.
+    UObject* box = New(Class("VerticalBox"));
+    gMods.info = nullptr;
+    UObject* title = NewText(i18n::Tr("MODS").c_str(), 64);
+    SetPadding(AddChild(box, title), 6, 0, 0, 10);
+    gMods.scroll = gStyleScroll ? New(reinterpret_cast<UObject*>(gStyleScroll->ClassPrivate), gStyleScroll)
+                                : New(Class("ScrollBox"));
+    SetVisibility(gMods.scroll, Vis::Visible);
+    // ARK's scroll box lays children out on a grid (WidgetSize / WidgetPadding / alignment); the
+    // copied patch-notes list has an offset there: one plain column from the left edge instead.
+    {
+        UObject* cls = reinterpret_cast<UObject*>(gMods.scroll->ClassPrivate);
+        int pad = engine::PropertyOffset(cls, "WidgetPadding"), align = engine::PropertyOffset(cls, "WidgetHorizontalAlignment");
+        LOG("ui: list scroll box WidgetPadding@%d WidgetHorizontalAlignment@%d", pad, align);
+        if (pad >= 0) { ue4::At<float>(gMods.scroll, pad) = 0; ue4::At<float>(gMods.scroll, pad + 4) = 0; }
+        if (align >= 0) ue4::At<uint8_t>(gMods.scroll, align) = HLeft;
+    }
+    SetFill(AddChild(box, gMods.scroll), 1);
+    UObject* bar = New(Class("HorizontalBox"));
+    s = AddChild(bar, NewImage(UiIcon("info"), 40));
+    SetAlign(s, HLeft, VCenter);
+    SetPadding(s, 4, 0, 18, 0);
+    gMods.info = NewText(i18n::Tr("Select a mod to view more information.").c_str(), 22);
+    SetTextColor(gMods.info, kTextDim.r, kTextDim.g, kTextDim.b);
+    s = AddChild(bar, gMods.info);
+    SetFill(s, 1);
+    SetAlign(s, HLeft, VCenter);
+    UObject* barBorder = New(Class("Border"));
+    SetBorderColor(barBorder, kOutline.r, kOutline.g, kOutline.b, kOutline.a);
+    SetBorderPadding(barBorder, 2, 2, 2, 2);
+    UObject* barBg = New(Class("Border"));
+    SetBorderColor(barBg, kBarBg.r, kBarBg.g, kBarBg.b, kBarBg.a);
+    SetBorderPadding(barBg, 14, 10, 14, 10);
+    AddChild(barBg, bar);
+    AddChild(barBorder, barBg);
+    SetPadding(AddChild(box, barBorder), 0, 14, 8, 0);
+
+    UObject* outline = New(Class("Border"));
+    SetBorderColor(outline, kOutlineSel.r, kOutlineSel.g, kOutlineSel.b, 0.75f);
+    SetBorderPadding(outline, 3, 3, 3, 3);
+    UObject* bg = New(Class("Border"));
+    SetBorderColor(bg, kPanelBg.r, kPanelBg.g, kPanelBg.b, kPanelBg.a);
+    SetBorderPadding(bg, 26, 16, 18, 20);
+    AddChild(bg, box);
+    AddChild(outline, bg);
+    // Point anchor at the screen centre: 16:9 layout of the reference, wider screens get margins.
+    SetCanvasLayout(AddChild(canvas, outline), 0.5f, 0.5f, 0.5f, 0.5f, -885, -470, 1185, 940, 0, 0);
+
+    // Right: BACK / REFRESH / DUMP SDK in the game's button style.
+    UObject* col = New(Class("VerticalBox"));
+    struct B { const char* text; UObject** w; Action::Kind kind; };
+    for (const B& b : {B{"BACK", &gMods.back, Action::ClosePanel}, B{"REFRESH", &gMods.refresh, Action::Refresh},
+                       B{"DUMP SDK", &gMods.sdk, Action::DumpSdk}}) {
+        UObject* btn = NewButton();
+        if (!gStyleBtn) SetButtonColor(btn, 0.05f, 0.28f, 0.36f, 0.92f);
+        UObject* t = NewText(i18n::Tr(b.text).c_str(), 46);
+        UObject* ts = AddChild(btn, t);
+        SetAlign(ts, HLeft, VCenter);
+        SetPadding(ts, 40, 10, 20, 10);
+        UObject* size = New(Class("SizeBox"));
+        Call1(size, "SetHeightOverride", 96.f);
+        AddChild(size, btn);
+        SetPadding(AddChild(col, size), 0, 0, 0, 10);
+        gActions[btn] = Action{b.kind};
+        *b.w = btn;
+    }
+    SetCanvasLayout(AddChild(canvas, col), 0.5f, 0.5f, 0.5f, 0.5f, 335, -465, 500, 340, 0, 0);
+
+    SetCanvasLayout(AddChild(gRoot, gMods.host), 0, 0, 1, 1, 0, 0, 0, 0, 0, 0);
+    SetVisibility(gMods.host, Vis::Collapsed);
+    gRowsKey = "\x01";
+    gModRows.clear();
+}
+
+std::string InfoText() {
+    if (!gInfoOverride.empty() && gFrame - gInfoFrame < 150) return gInfoOverride;
+    for (const ModRow& m : gModInfo) {
+        if (!gArmed.empty() && m.id == gArmed)
+            return i18n::Tr("Tap the bin again to move it to ArkMods/.trash:") + " " + m.name;
+        if (m.id != gSelected) continue;
+        std::string t = m.name;
+        if (!m.version.empty()) t += "  v" + m.version;
+        t += " — " + (m.description.empty() ? i18n::Tr("no description") : m.description);
+        if (!m.note.empty()) t += "  [" + i18n::Tr(m.note) + "]";
+        return t;
+    }
+    return i18n::Tr("Select a mod to view more information.");
+}
+
+void RefreshPanel() {
+    if (!gMods.host) return;
+    if (!gArmed.empty() && gFrame - gArmedFrame > 120) gArmed.clear();  // ~4 s to confirm
+    gModInfo = mods::PanelRows();
+    std::string key;
+    for (const ModRow& m : gModInfo)
+        key += m.id + '|' + m.name + '|' + m.version + '|' + m.authors + '|' + m.note + '|' + m.icon + '|' +
+               char('0' + m.enabled) + char('0' + m.loaded) + '\n';
+    if (key != gRowsKey) {
+        gRowsKey = key;
+        for (const ModRowW& r : gModRows)
+            for (UObject* b : {r.bg, r.check, r.trash, r.view}) gActions.erase(b);
+        gModRows.clear();
+        UObject* list = umg::New(umg::Class("VerticalBox"));
+        for (const ModRow& m : gModInfo) BuildRow(list, m);
+        if (gModInfo.empty()) umg::AddChild(list, NewText(i18n::Tr("No mods in the ArkMods folder").c_str(), 26));
+        umg::ClearChildren(gMods.scroll);
+        UObject* width = umg::New(umg::Class("SizeBox"));
+        umg::Call1(width, "SetWidthOverride", 1100.f);
+        umg::AddChild(width, list);
+        umg::AddChild(gMods.scroll, width);
+    } else {
+        for (ModRowW& r : gModRows) {
+            bool sel = r.id == gSelected, armed = r.id == gArmed;
+            if (sel != r.selected || armed != r.armed) {
+                r.selected = sel;
+                r.armed = armed;
+                StyleRow(r);
+            }
+        }
+    }
+    std::string info = InfoText();
+    if (info != gShownInfo) {
+        umg::SetText(gMods.info, OneLine(info, 88).c_str());
+        gShownInfo = info;
+    }
+}
+
+// ---- a mod's page (VIEW)
+void CloseDetail() {
+    if (gDetail.host) umg::SetVisibility(gDetail.host, umg::Vis::Collapsed);
+    gDetailId.clear();
+}
+
+void RefreshDetail() {
+    if (gDetailId.empty() || !gDetail.host) return;
+    const ModRow* m = nullptr;
+    for (const ModRow& x : gModInfo) if (x.id == gDetailId) m = &x;
+    if (!m) { CloseDetail(); return; }
     std::vector<Toggle> toggles;
     std::vector<std::pair<int, Window*>> windows;
     std::lock_guard<std::mutex> l(gMu);
     toggles = gToggles;
     for (auto& w : gWindows) windows.push_back({w.first, &w.second});
-
-    std::string key;  // rebuild only when the list itself changes
-    for (const ModRow& m : mods) {
-        key += m.id + '|' + m.name + '|' + m.note + '|' + char('0' + m.loaded) + '\n';
-        if (!m.loaded) continue;
-        for (const Toggle& t : toggles)
-            if (m.Owns(t.owner)) key += "  " + t.label + '\n';
-        for (auto& w : windows)
-            if (m.Owns(w.second->owner) && w.second->listed)
-                key += "  [" + std::to_string(w.first) + "]" + w.second->title + '\n';
-        if (m.hasSettings) key += "  settings\n";
-    }
-    if (key != gRowsKey) {
-        gRowsKey = key;
-        for (const Row& r : gRows) gActions.erase(r.button);
-        gRows.clear();
-        gRowKinds.clear();
+    std::string key = m->name + m->version + m->authors + m->description + m->note + char('0' + m->loaded);
+    for (const Toggle& t : toggles) if (m->Owns(t.owner)) key += "|t" + t.label;
+    for (auto& w : windows) if (m->Owns(w.second->owner) && w.second->listed) key += "|w" + std::to_string(w.first) + w.second->title;
+    key += m->hasSettings ? "|s" : "";
+    if (key != gDetailKey) {
+        gDetailKey = key;
+        for (const Row& r : gDetailRows) gActions.erase(r.button);
+        gDetailRows.clear();
+        gDetailValues.clear();
+        umg::SetText(gDetail.title, m->name.c_str());
         UObject* list = umg::New(umg::Class("VerticalBox"));
-        for (const ModRow& m : mods) {
-            Row r = AddRow(list, m.name, i18n::Tr(m.note), true, 0);
-            SetOnOff(r, m.enabled);
-            gActions[r.button] = Action{Action::EnableMod, m.id, !m.enabled};
-            gRows.push_back(r);
-            gRowKinds.push_back({true, nullptr, 0});
-            if (!m.loaded) continue;
+        std::string head = (m->version.empty() ? "" : "v" + m->version + "   ") + ByLine(*m);
+        UObject* h = NewText(head.c_str(), 24);
+        umg::SetTextColor(h, kVersion.r, kVersion.g, kVersion.b);
+        umg::SetPadding(umg::AddChild(list, h), 8, 0, 8, 6);
+        for (const std::string& line : Wrap(m->description.empty() ? i18n::Tr("no description") : m->description, 60))
+            umg::SetPadding(umg::AddChild(list, NewText(line.c_str(), 22)), 8, 0, 8, 2);
+        if (!m->note.empty()) {
+            UObject* n = NewText(i18n::Tr(m->note).c_str(), 20);
+            umg::SetTextColor(n, 1, 0.72f, 0.3f);
+            umg::SetPadding(umg::AddChild(list, n), 8, 0, 8, 6);
+        }
+        if (m->loaded) {
             for (const Toggle& t : toggles) {
-                if (!m.Owns(t.owner)) continue;
-                Row tr = AddRow(list, t.label, "", false, 56);
+                if (!m->Owns(t.owner)) continue;
+                Row tr = AddRow(list, t.label, "", false, 0);
                 SetOnOff(tr, t.value && *t.value);
                 gActions[tr.button] = Action{Action::FlipToggle, "", false, t.value, t.label, t.owner};
-                gRows.push_back(tr);
-                gRowKinds.push_back({false, t.value, 0});
+                gDetailRows.push_back(tr);
+                gDetailValues.push_back(t.value);
             }
             for (auto& w : windows) {
-                if (!m.Owns(w.second->owner) || !w.second->listed) continue;
-                Row wr = AddRow(list, w.second->title, "", false, 56);
+                if (!m->Owns(w.second->owner) || !w.second->listed) continue;
+                Row wr = AddRow(list, w.second->title, "", false, 0);
                 SetState(wr, i18n::Tr("OPEN >").c_str(), kLink);
                 Action a{Action::OpenWindow};
                 a.id = w.first;
                 gActions[wr.button] = a;
-                gRows.push_back(wr);
-                gRowKinds.push_back({false, nullptr, w.first});
+                gDetailRows.push_back(wr);
+                gDetailValues.push_back(nullptr);
             }
-            if (m.hasSettings) {
-                Row sr = AddRow(list, i18n::Tr("SETTINGS"), "", false, 56);
+            if (m->hasSettings) {
+                Row sr = AddRow(list, i18n::Tr("SETTINGS"), "", false, 0);
                 SetState(sr, i18n::Tr("OPEN >").c_str(), kLink);
-                Action a{Action::OpenSettings, "", false, nullptr, m.name, m.Owner()};
-                gActions[sr.button] = a;
-                gRows.push_back(sr);
-                gRowKinds.push_back({false, nullptr, -1});
+                gActions[sr.button] = Action{Action::OpenSettings, "", false, nullptr, m->name, m->Owner()};
+                gDetailRows.push_back(sr);
+                gDetailValues.push_back(nullptr);
             }
         }
-        if (mods.empty()) umg::AddChild(list, NewText(i18n::Tr("No mods in the ArkMods folder").c_str(), 24));
-        // Loader tools.
-        gSdkRow = AddRow(list, i18n::Tr("DUMP SDK"), i18n::Tr("all classes, fields and functions -> ArkMods/sdk/sdk.txt"), true, 0);
-        SetState(gSdkRow, i18n::Tr("RUN >").c_str(), kLink);
-        gActions[gSdkRow.button] = Action{Action::DumpSdk};
-        SetList(gPanel, list);
-        return;
+        SetList(gDetail, list);
+    } else {
+        for (size_t i = 0; i < gDetailRows.size(); ++i)
+            if (gDetailValues[i]) SetOnOff(gDetailRows[i], *gDetailValues[i] != 0);
     }
-    size_t mi = 0;  // same list: just follow the values
-    for (size_t i = 0; i < gRows.size(); ++i) {
-        const RowKind& k = gRowKinds[i];
-        if (k.window) continue;
-        bool on = k.modRow ? (mi < mods.size() && mods[mi++].enabled) : (k.value && *k.value);
-        if (k.modRow) gActions[gRows[i].button].enable = !on;
-        SetOnOff(gRows[i], on);
+}
+
+void OpenDetail(const std::string& id) {
+    if (!gDetail.host) {
+        gDetail = BuildFrame("");
+        gActions[gDetail.close] = Action{Action::CloseDetail};
     }
+    gDetailId = id;
+    gDetailKey.clear();
+    umg::SetVisibility(gMods.host, umg::Vis::Collapsed);
+    umg::SetVisibility(gDetail.host, umg::Vis::Visible);
+    RefreshDetail();
 }
 
 void CloseWindows() {
@@ -318,9 +691,11 @@ void CloseWindows() {
 void SetOpen(bool open) {
     if (open) CloseWindows();
     gOpen = open;
-    if (!gPanel.host) return;
-    umg::SetVisibility(gPanel.host, open ? umg::Vis::Visible : umg::Vis::Collapsed);
-    if (open) RefreshRows();
+    CloseDetail();
+    gArmed.clear();
+    if (!gMods.host) return;
+    umg::SetVisibility(gMods.host, open ? umg::Vis::Visible : umg::Vis::Collapsed);
+    if (open) RefreshPanel();
 }
 
 // ------------------------------------------------------------------ mod windows (widgets)
@@ -453,9 +828,6 @@ void UpdateWindows(bool refreshValues) {
 
 void BuildOverlay() {
     using namespace umg;
-    gRows.clear();
-    gRowKinds.clear();
-    gRowsKey = "\x01";  // force a rebuild into the new list
     gRoot = New(Class("CanvasPanel"), nullptr, nullptr, /*root=*/true);
     if (!gRoot) return;
     SetVisibility(gRoot, Vis::SelfHitTestInvisible);  // empty space passes touches to the game
@@ -467,8 +839,9 @@ void BuildOverlay() {
     SetCanvasLayout(AddChild(gRoot, gGameBtn), 0.5f, 0, 0.5f, 0, 0, 12, 220, 84, 0.5f, 0);
     gActions[gGameBtn] = Action{Action::TogglePanel};
 
-    gPanel = BuildFrame(i18n::Tr("MODS").c_str());
-    gActions[gPanel.close] = Action{Action::ClosePanel};
+    BuildModsPanel();
+    gDetail = Frame{};
+    gDetailId.clear();
     for (UObject* style : {gStyleBtn, gStyleText, gStyleScroll}) {
         if (!style) continue;
         AddChild(gRoot, style);  // keeps the copies (and the textures they use) alive
@@ -703,9 +1076,34 @@ void ApplyActions() {
             case Action::OpenSettings: OpenSettingsWindow(a.owner, a.label); break;
             case Action::DumpSdk: {  // a few seconds on the game thread: the game pauses meanwhile
                 bool ok = mods::DumpSdk();
-                if (gSdkRow.state) SetState(gSdkRow, i18n::Tr(ok ? "DONE" : "FAILED").c_str(), ok ? kOn : kOff);
+                gInfoOverride = i18n::Tr(ok ? "SDK written to ArkMods/sdk/sdk.txt" : "SDK dump failed - see loader.log");
+                gInfoFrame = gFrame;
                 break;
             }
+            case Action::SelectMod: gSelected = a.file; gArmed.clear(); break;
+            case Action::TrashMod:
+                gSelected = a.file;
+                if (gArmed == a.file && gFrame - gArmedFrame <= 120) {
+                    gArmed.clear();
+                    bool ok = mods::RemoveMod(a.file);
+                    gInfoOverride = i18n::Tr(ok ? "Moved to ArkMods/.trash" : "Could not remove it - see loader.log");
+                    gInfoFrame = gFrame;
+                } else {
+                    gArmed = a.file;
+                    gArmedFrame = gFrame;
+                }
+                break;
+            case Action::ViewMod: gSelected = a.file; OpenDetail(a.file); break;
+            case Action::CloseDetail:
+                CloseDetail();
+                if (gOpen && gMods.host) umg::SetVisibility(gMods.host, umg::Vis::Visible);
+                break;
+            case Action::Refresh:
+                mods::Rescan();
+                gRowsKey.clear();
+                gInfoOverride = i18n::Tr("Mods folder checked");
+                gInfoFrame = gFrame;
+                break;
             case Action::CloseWindow: ShowWindow(a.id, 0); break;
             case Action::Click:
             case Action::Flip:
@@ -714,8 +1112,6 @@ void ApplyActions() {
         }
     }
 }
-
-int gFrame = 0;
 
 void UiTick(void*) {
     ++gFrame;
@@ -736,7 +1132,10 @@ void UiTick(void*) {
     { std::lock_guard<std::mutex> l(gMu); closePanel = gClosePanel; gClosePanel = false; }
     if (closePanel && gOpen) SetOpen(false);
     UpdateWindows(gFrame % 10 == 0);
-    if (gOpen && gFrame % 10 == 0) RefreshRows();
+    if (gOpen && gFrame % 10 == 0) {
+        RefreshPanel();
+        RefreshDetail();
+    }
     // Hidden in the main menu (it has its own entry), under an open frame, and while the player has
     // no character (death / respawn screens: the button would cover the game's own UI there).
     static bool hasPawn = false;

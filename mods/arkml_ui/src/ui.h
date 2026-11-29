@@ -47,6 +47,7 @@ struct ModRow {
         return false;
     }
     const void* Owner() const { return owners.empty() ? nullptr : owners[0]; }
+    std::string version, description, authors, icon;  // from mod.json; icon = full path or ""
 };
 
 // One "key = value" line of a mod's ini, for the SETTINGS window.

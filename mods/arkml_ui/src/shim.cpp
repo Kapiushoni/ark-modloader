@@ -70,6 +70,12 @@ std::vector<ui::ModRow> PanelRows() {
         const ArkModInfo& m = info[i];
         ui::ModRow r{m.id, m.name, m.enabled != 0, m.loaded != 0, m.note, {}, m.has_settings != 0};
         r.owners.assign(m.owners, m.owners + m.owner_count);
+        if (shim::loader->version >= 2) {
+            r.version = m.version ? m.version : "";
+            r.description = m.description ? m.description : "";
+            r.authors = m.authors ? m.authors : "";
+            r.icon = m.icon ? m.icon : "";
+        }
         rows.push_back(std::move(r));
     }
     return rows;
@@ -93,5 +99,8 @@ void RestoreToggle(const void* owner, const std::string& label, int* value) { lo
 void SaveToggle(const void* owner, const std::string& label, int value) { loader->save_toggle(owner, label.c_str(), value); }
 bool Busy() { return loader->busy() != 0; }
 bool DumpSdk() { return loader->dump_sdk("") != 0; }
+void Rescan() { if (loader->version >= 2) loader->rescan(); }
+bool RemoveMod(const std::string& id) { return loader->version >= 2 && loader->remove_mod(id.c_str()) != 0; }
+std::string IconsDir() { return std::string(api->mod_dir()) + "/icons"; }
 
 }  // namespace mods

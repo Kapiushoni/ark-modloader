@@ -38,6 +38,7 @@ struct Manifest {
     std::vector<std::string> loadAfter, loadBefore;
     std::vector<std::string> native;    // libraries to dlopen, in order
     std::string script;                 // AngelScript entry point (".as")
+    std::string icon;                   // picture for the MODS panel (PNG, relative path)
     std::vector<Pak> paks;
     std::vector<std::string> warnings;  // unknown keys etc.: logged, not fatal
 };

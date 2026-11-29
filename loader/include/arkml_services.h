@@ -22,7 +22,7 @@ extern "C" {
 #endif
 
 /* ------------------------------------------------------------------ "loader" */
-#define ARKML_LOADER_SERVICE_VERSION 1
+#define ARKML_LOADER_SERVICE_VERSION 2
 
 typedef struct ArkModInfo {
     const char* id;
@@ -35,6 +35,11 @@ typedef struct ArkModInfo {
     int has_settings;         /* config.ini has settings besides remembered toggles */
     const void* const* owners;/* owner tokens of its loaded parts (what registrations are attributed to) */
     int owner_count;
+    /* version 2 */
+    const char* description;  /* mod.json "description" */
+    const char* authors;      /* mod.json "authors", joined with ", " */
+    const char* dir;          /* full path of the mod folder */
+    const char* icon;         /* full path of its icon (mod.json "icon", else icon.png if present), or "" */
 } ArkModInfo;
 
 typedef struct ArkSettingInfo {
@@ -69,6 +74,12 @@ typedef struct ArkLoaderService {
     int  (*script_call)(void* fn, void (*args)(void* ctx, void* user), void (*ret)(void* ctx, void* user), void* user);
     /* UI language: "en" or "ru" (ArkMods/loader.ini). */
     const char* (*lang)(void);
+    /* version 2 */
+    /* Looks at the ArkMods folder now (new / changed / removed mods) instead of within 3 s. */
+    void (*rescan)(void);
+    /* Unloads a mod and moves its folder to ArkMods/.trash/ (not deleted, can be put back).
+       Returns 1 on success. Game thread. */
+    int  (*remove_mod)(const char* id);
 } ArkLoaderService;
 
 /* ------------------------------------------------------------------ "arkml.ui" */

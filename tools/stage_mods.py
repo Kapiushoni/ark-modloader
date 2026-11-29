@@ -22,7 +22,7 @@ def stage(src, out_root):
         shutil.rmtree(out)
     os.makedirs(out)
     for base, dirs, files in os.walk(src):
-        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ("src", "third_party")]
         for n in files:
             if n.startswith(".") or os.path.splitext(n)[1].lower() in SOURCE_EXT:
                 continue

@@ -23,4 +23,7 @@ void RestoreToggle(const void* owner, const std::string& label, int* value);
 void SaveToggle(const void* owner, const std::string& label, int value);
 bool Busy();
 bool DumpSdk();
+void Rescan();
+bool RemoveMod(const std::string& id);
+std::string IconsDir();  // the UI mod's own icons (check_on.png, trash.png, ...)
 }  // namespace mods

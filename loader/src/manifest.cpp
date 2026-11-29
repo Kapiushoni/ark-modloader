@@ -189,7 +189,7 @@ bool Load(const std::string& dir, Manifest* out, std::string* err) {
 
     static const std::set<std::string> kKnown = {
         "id", "name", "version", "description", "authors", "loader", "dependencies",
-        "optional_dependencies", "load_after", "load_before", "native", "scripts", "paks", "$schema"};
+        "optional_dependencies", "load_after", "load_before", "native", "scripts", "paks", "icon", "$schema"};
     Manifest m;
     for (auto& kv : root.obj)
         if (!kKnown.count(kv.first)) m.warnings.push_back("unknown key \"" + kv.first + "\" ignored");
@@ -206,7 +206,7 @@ bool Load(const std::string& dir, Manifest* out, std::string* err) {
     };
     if (!str("id", &m.id, true) || !str("version", &m.version, true) || !str("name", &m.name, false) ||
         !str("description", &m.description, false) || !str("loader", &m.loader, false) ||
-        !str("scripts", &m.script, false))
+        !str("scripts", &m.script, false) || !str("icon", &m.icon, false))
         return false;
     if (!ValidId(m.id)) { *err = "mod.json: \"id\" must be 1-64 characters of a-z 0-9 . _ -"; return false; }
     if (!ParseVersion(m.version, &m.ver)) { *err = "mod.json: \"version\" must look like 1.0.0"; return false; }
@@ -250,6 +250,7 @@ bool Load(const std::string& dir, Manifest* out, std::string* err) {
     for (auto& n : m.native) paths.push_back(&n);
     for (auto& p : m.paks) paths.push_back(&p.file);
     if (!m.script.empty()) paths.push_back(&m.script);
+    if (!m.icon.empty()) paths.push_back(&m.icon);
     for (std::string* p : paths)
         if (!ValidPath(*p)) { *err = "mod.json: \"" + *p + "\" must be a path inside the mod folder (like lib/x.so)"; return false; }
     if (!m.script.empty()) {

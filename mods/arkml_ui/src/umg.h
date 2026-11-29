@@ -40,6 +40,8 @@ void SetButtonColor(UObject* button, float r, float g, float b, float a);
 void SetPreciseTap(UObject* button);             // before first shown: taps only, drags scroll
 void SetBorderColor(UObject* border, float r, float g, float b, float a);
 void SetBorderPadding(UObject* border, float l, float t, float r, float b);
+void SetImageTexture(UObject* image, UObject* texture);  // Image widget: show a UTexture2D
+void SetImageTint(UObject* image, float r, float g, float b, float a);
 
 // Slots
 void SetPadding(UObject* slot, float l, float t, float r, float b);

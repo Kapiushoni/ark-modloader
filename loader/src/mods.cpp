@@ -959,7 +959,7 @@ const std::string& Dir() { return gModsDir; }
 namespace {
 
 struct ModSnapshot {
-    std::string id, name, version, note;
+    std::string id, name, version, note, description, authors, dir, icon;
     std::vector<const void*> owners;
 };
 std::vector<ModSnapshot> gSnap;
@@ -982,11 +982,19 @@ int SvcMods(ArkModInfo* out, int max) {
             Refresh(m->cfg);
             for (const std::string& k : m->cfg.order) settings |= k.compare(0, 7, "toggle.") != 0;
         }
-        ModSnapshot snap{m->id, m->name, m->man.version, note, {}};
+        ModSnapshot snap{m->id, m->name, m->man.version, note, m->man.description, "", m->dir, ""};
+        for (const std::string& a : m->man.authors) snap.authors += (snap.authors.empty() ? "" : ", ") + a;
+        std::string icon = m->dir + "/" + (m->man.icon.empty() ? "icon.png" : m->man.icon);
+        if (access(icon.c_str(), R_OK) == 0) snap.icon = icon;
         for (const Part& p : m->parts)
             if (p.owner) snap.owners.push_back(p.owner);
         gSnap.push_back(std::move(snap));
-        infos.push_back(ArkModInfo{nullptr, nullptr, nullptr, m->enabled, m->loaded, nullptr, errors, settings, nullptr, 0});
+        ArkModInfo info{};
+        info.enabled = m->enabled;
+        info.loaded = m->loaded;
+        info.errors = errors;
+        info.has_settings = settings;
+        infos.push_back(info);
     }
     int n = int(infos.size());
     for (int i = 0; i < n && i < max; ++i) {
@@ -998,6 +1006,10 @@ int SvcMods(ArkModInfo* out, int max) {
         r.note = sn.note.c_str();
         r.owners = sn.owners.data();
         r.owner_count = int(sn.owners.size());
+        r.description = sn.description.c_str();
+        r.authors = sn.authors.c_str();
+        r.dir = sn.dir.c_str();
+        r.icon = sn.icon.c_str();
         out[i] = r;
     }
     return n;
@@ -1055,10 +1067,27 @@ int SvcDumpSdk(const char* filter) {
     return r.ok;
 }
 const char* SvcLang() { return i18n::Lang().c_str(); }
+void SvcRescan() { Scan(); }
+int SvcRemoveMod(const char* id) {
+    std::lock_guard<std::recursive_mutex> l(gMu);
+    Mod* m = nullptr;
+    for (auto& x : gMods) if (x->present && x->id == (id ? id : "")) m = x.get();
+    if (!m) return 0;
+    std::string trash = gModsDir + "/.trash";
+    mkdir(trash.c_str(), 0770);
+    std::string dst = trash + "/" + m->folder + "." + std::to_string(time(nullptr));
+    if (rename(m->dir.c_str(), dst.c_str()) != 0) {
+        LOGE("could not move %s/ to .trash: %s", m->folder.c_str(), strerror(errno));
+        return 0;
+    }
+    LOG("'%s' moved to .trash/%s by user", m->id.c_str(), dst.substr(trash.size() + 1).c_str());
+    Scan();  // sees the folder gone: unloads it
+    return 1;
+}
 
 const ArkLoaderService kLoaderService = {
     ARKML_LOADER_SERVICE_VERSION, SvcMods, SvcSetEnabled, SvcSettings, SvcSaveSetting, SvcRestoreToggle,
-    SvcSaveToggle, SvcBusy, SvcDumpSdk, script::CurrentOwner, script::CallExternal, SvcLang};
+    SvcSaveToggle, SvcBusy, SvcDumpSdk, script::CurrentOwner, script::CallExternal, SvcLang, SvcRescan, SvcRemoveMod};
 
 }  // namespace
 

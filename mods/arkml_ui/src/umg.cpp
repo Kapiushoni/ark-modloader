@@ -123,6 +123,15 @@ void Detach(UObject* obj) {
 
 }  // namespace
 
+void SetImageTexture(UObject* image, UObject* texture) {
+    Call(image, "SetBrushFromTexture").Arg(0, texture).Arg(1, uint8_t(0)).Run(image);
+}
+
+void SetImageTint(UObject* image, float r, float g, float b, float a) {
+    float c[4] = {r, g, b, a};
+    Call(image, "SetColorAndOpacity").Arg(0, c, sizeof c).Run(image);
+}
+
 bool Init() {
     gConstruct = reinterpret_cast<StaticConstructFn>(engine::Sym(
         "_Z30StaticConstructObject_InternalP6UClassP7UObject5FName12EObjectFlags20EInternalObjectFlagsS2_bP22FObjectInstancingGraphb"));

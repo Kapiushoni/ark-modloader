@@ -34,7 +34,7 @@ endforeach()
 # The in-game UI as a mod (mods/arkml_ui, id "arkml.ui"): built from its own sources plus the
 # loader's engine helpers, talking to the loader only through ArkModAPI and the "loader" service.
 add_library(arkml_ui SHARED ../mods/arkml_ui/src/main.cpp ../mods/arkml_ui/src/ui.cpp ../mods/arkml_ui/src/umg.cpp
-    ../mods/arkml_ui/src/shim.cpp ../mods/arkml_ui/src/script_ui.cpp src/engine.cpp src/elfsym.cpp src/i18n.cpp)
+    ../mods/arkml_ui/src/shim.cpp ../mods/arkml_ui/src/script_ui.cpp ../mods/arkml_ui/src/texture.cpp src/engine.cpp src/elfsym.cpp src/i18n.cpp)
 target_include_directories(arkml_ui PRIVATE ../mods/arkml_ui/src include src angelscript/include)
 target_compile_options(arkml_ui PRIVATE -fvisibility=hidden -O2 -Wall)
 target_link_libraries(arkml_ui PRIVATE log dl)
