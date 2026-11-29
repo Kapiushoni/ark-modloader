@@ -1,0 +1,10 @@
+{
+  "id": "my_mod",
+  "name": "My Mod",
+  "version": "1.0.0",
+  "loader": ">=1.0",
+  "dependencies": {
+    "arkml.ui": "^1.0"
+  },
+  "scripts": "main.as"
+}

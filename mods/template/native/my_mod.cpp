@@ -1,5 +1,6 @@
 // Шаблон C++-мода для ArkModLoader (API v3). Сборка — см. mods/QUICKSTART.md.
-// То же, что my_mod.lua: переключатель, настройка, окно и восстановление при выгрузке.
+// То же, что template/script: переключатель, настройка, окно и восстановление при выгрузке.
+// Готовую libmy_mod.so положи в ArkMods/<папка мода>/lib/arm64/ рядом с mod.json.
 #include <arkmod.h>
 
 namespace {

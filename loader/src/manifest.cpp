@@ -255,7 +255,7 @@ bool Load(const std::string& dir, Manifest* out, std::string* err) {
     if (!m.script.empty()) {
         size_t dot = m.script.rfind('.');
         std::string ext = dot == std::string::npos ? "" : m.script.substr(dot);
-        if (ext != ".as" && ext != ".lua") { *err = "mod.json: \"scripts\" must point to an .as file"; return false; }
+        if (ext != ".as") { *err = "mod.json: \"scripts\" must point to an .as file (AngelScript)"; return false; }
     }
     if (m.native.empty() && m.script.empty() && m.paks.empty())
         m.warnings.push_back("nothing to load (no \"native\", \"scripts\" or \"paks\")");

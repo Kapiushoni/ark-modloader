@@ -276,6 +276,14 @@ T Read(uint64_t a) { return a ? *reinterpret_cast<const T*>(a) : (Throw("read fr
 template <typename T>
 void Write(uint64_t a, T v) { if (a) *reinterpret_cast<T*>(a) = v; else Throw("write to address 0"); }
 uint64_t Symbol(const std::string& name) { return reinterpret_cast<uint64_t>(engine::Sym(name.c_str())); }
+// Address of a field found by name at run time (for tables of field names); 0 if there is none.
+uint64_t FieldAddress(UObj* o, const std::string& name) {
+    if (!o || !engine::IsValid(o)) { Throw("FieldAddress: object is not valid"); return 0; }
+    UObj* f = engine::FindField(reinterpret_cast<UObj*>(o->ClassPrivate), name.c_str());
+    if (!f || !engine::IsProperty(f)) return 0;
+    return reinterpret_cast<uint64_t>(o) + uint64_t(ue4::At<int32_t>(f, ue4::kProp_Offset));
+}
+
 UObj* ToObject(uint64_t a) {
     auto* o = reinterpret_cast<UObj*>(a);
     return o && engine::IsValid(o) ? o : nullptr;
@@ -363,6 +371,7 @@ void RegisterApi(asIScriptEngine* e) {
     R(e->RegisterGlobalFunction("UObject@ GetPlayerPawn()", asFUNCTION(GetPlayerPawn), asCALL_CDECL), "GetPawn");
     R(e->RegisterGlobalFunction("bool ExecCommand(const string &in)", asFUNCTION(ExecCommand), asCALL_CDECL), "Exec");
     R(e->RegisterGlobalFunction("string DumpSdk(const string &in = \"\")", asFUNCTION(DumpSdk), asCALL_CDECL), "DumpSdk");
+    R(e->RegisterGlobalFunction("uint64 FieldAddress(UObject@, const string &in)", asFUNCTION(FieldAddress), asCALL_CDECL), "FieldAddress");
     R(e->SetDefaultNamespace("mem"), "namespace mem");
     R(e->RegisterGlobalFunction("int8 ReadI8(uint64)", asFUNCTION(Read<int8_t>), asCALL_CDECL), "r");
     R(e->RegisterGlobalFunction("uint8 ReadU8(uint64)", asFUNCTION(Read<uint8_t>), asCALL_CDECL), "r");

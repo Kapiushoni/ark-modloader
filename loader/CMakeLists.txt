@@ -5,16 +5,9 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_library(arkmodloader SHARED
-    src/main.cpp src/json.cpp src/manifest.cpp src/pak.cpp src/elfsym.cpp src/sdk.cpp src/events.cpp src/i18n.cpp src/hook.cpp src/engine.cpp src/dispatch.cpp src/mods.cpp src/log.cpp src/ui_forward.cpp src/lua_runtime.cpp
+    src/main.cpp src/json.cpp src/manifest.cpp src/pak.cpp src/elfsym.cpp src/sdk.cpp src/events.cpp src/i18n.cpp src/hook.cpp src/engine.cpp src/dispatch.cpp src/mods.cpp src/log.cpp src/ui_forward.cpp
     src/script/host.cpp src/script/ue.cpp src/script/api.cpp)
 
-# Lua 5.4.7 (vendored, MIT): built as C into the loader.
-file(GLOB LUA_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/lua/*.c)
-add_library(lua_static STATIC ${LUA_SOURCES})
-target_compile_options(lua_static PRIVATE -O2 -fvisibility=hidden -fPIC -w)
-target_compile_definitions(lua_static PRIVATE LUA_USE_LINUX)
-target_include_directories(arkmodloader PRIVATE lua)
-target_link_libraries(arkmodloader PRIVATE lua_static)
 # AngelScript 2.39.0 (vendored, zlib license; one documented change, see angelscript/VERSION.txt).
 file(GLOB AS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/angelscript/source/*.cpp)
 add_library(angelscript_static STATIC ${AS_SOURCES} angelscript/source/as_callfunc_arm64_gcc.S

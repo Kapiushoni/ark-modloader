@@ -10,5 +10,5 @@
   "dependencies": {
     "arkml.ui": "^1.0"
   },
-  "scripts": "spawner.lua"
+  "scripts": "main.as"
 }

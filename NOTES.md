@@ -336,3 +336,24 @@
   (giant dodo), FString field write (TamedName), pre-hook on Actor.ReceiveTick with
   Params.GetFloat("DeltaSeconds"), OnNewObject, hot reload with OnUnload, import between mods,
   compile errors with file:line:col, 5 s abort. Character.OnLanded is not delivered via ProcessEvent.
+
+## UI as a mod, Lua removed (2026-11-29)
+- arkml.ui (mods/arkml_ui) = former ui.cpp/umg.cpp + shim (dispatch/hook/log -> ArkModAPI, mods:: ->
+  "loader" service). It uses inline hooks, so it cannot be unloaded live. Provides "arkml.ui"; the
+  loader forwards ArkModAPI ui_* / on_draw / on_touch to it. UI:: for scripts registered through
+  api->script_engine() (config group of the library). Verified: panel lists C / script mods with
+  toggles, windows, SETTINGS; script window controls (Label/Button/Check/Number) call back; HUD
+  drawing from UI::OnDraw; script hot reload releases its callbacks.
+- A mod library cannot call AngelScript's global functions (asGetActiveContext...): they live
+  hidden in the loader; only the virtual interfaces work. Script-side owner comes from the
+  "loader" service (script_owner), calls through script_call.
+- Lua 5.4 removed (loader/lua, lua_runtime). spawner / teleport / rates / example and the template
+  are AngelScript now. Verified in game: Spawner (APrimalDinoCharacter::SpawnDino static with 14
+  params -> "Raptor - Lvl 30: 480/480"; UPrimalItem::AddNewItem 100 metal ingot), Teleport (save /
+  go, point migrated from the old teleport.ini), Rates (XP 1 -> 3, taming 2.5 -> 5 via
+  ark::FieldAddress + mem::ReadFloat/WriteFloat; restored by OnUnload).
+- The respawn screen's buttons need a press of ~250 ms (adb `input tap` is too short).
+- OPEN: one SIGSEGV on the game thread (pc in houdini's translation cache, no ARM backtrace) at
+  17:20:23, ~2 s after a script mod loaded, while churning mod folders in the world (Teleport
+  window open, player had died and respawned before). Not reproduced by the same sequence nor by
+  83 hot reloads of 5 script mods in the world afterwards.

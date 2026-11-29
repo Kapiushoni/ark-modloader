@@ -23,7 +23,6 @@
 #include "engine.h"
 #include "hook.h"
 #include "log.h"
-#include "lua_runtime.h"
 #include "arkml_services.h"
 #include "i18n.h"
 #include "manifest.h"
@@ -102,10 +101,9 @@ struct Range { float min, max, step; };
 // each part has its own owner token (library base address / script object) that everything it
 // registers through the API is attributed to.
 struct Part {
-    enum Kind { Pak, Native, Lua, Script } kind;
+    enum Kind { Pak, Native, Script } kind;
     std::string file;              // relative to the mod folder
     const void* owner = nullptr;
-    luart::Script* script = nullptr;
     script::Script* as = nullptr;
     void (*shutdown)() = nullptr;
     bool inlineHooks = false;      // cannot be unloaded at runtime
@@ -486,8 +484,6 @@ bool UnloadParts(Mod& m) {
         if (p.kind == Part::Pak) {
             // Objects already loaded from it stay in memory; new loads no longer see its files.
             if (!pak::Unmount(m.dir + "/" + p.file, m.id)) LOGE("  %s: unmounting %s failed", m.id.c_str(), p.file.c_str());
-        } else if (p.kind == Part::Lua) {
-            luart::Unload(p.script);  // runs shutdown(), drops registrations, closes the state
         } else if (p.kind == Part::Script) {
             script::Unload(p.as);     // runs OnUnload(), drops registrations, discards the module
         } else {
@@ -542,31 +538,6 @@ bool LoadNative(Mod& m, const std::string& rel, std::string* err) {
     return true;
 }
 
-bool LoadLua(Mod& m, const std::string& rel, std::string* err) {
-    luart::Host host;
-    host.modsDir = gModsDir;
-    Mod* mp = &m;
-    host.config = [mp](const std::string& key, const std::string& def) {
-        std::lock_guard<std::recursive_mutex> l(gMu);
-        return std::string(ConfigLookup(mp, key.c_str(), def));
-    };
-    host.save = [mp](const std::string& key, const std::string& value) {
-        std::lock_guard<std::recursive_mutex> l(gMu);
-        ConfigWrite(mp, key, value);
-    };
-    host.range = [mp](const std::string& key, float mn, float mx, float step) {
-        std::lock_guard<std::recursive_mutex> l(gMu);
-        DeclareRange(mp, key, mn, mx, step);
-    };
-    std::string name, e;
-    luart::Script* s = luart::Load(m.dir + "/" + rel, m.id, host, &name, &e);
-    if (!s) { *err = rel + ": " + e; return false; }
-    Part p{Part::Lua, rel};
-    p.script = s;
-    p.owner = s;
-    m.parts.push_back(p);
-    return true;
-}
 
 bool LoadScript(Mod& m, const std::string& rel, std::string* err) {
     script::Host host;
@@ -621,8 +592,7 @@ bool Load(Mod& m) {
         for (const std::string& lib : m.man.native)
             if (!(ok = LoadNative(m, lib, &err))) break;
     if (ok && !m.man.script.empty()) {
-        if (EndsWith(m.man.script, ".lua")) ok = LoadLua(m, m.man.script, &err);
-        else ok = LoadScript(m, m.man.script, &err);
+        ok = LoadScript(m, m.man.script, &err);
     }
     if (!ok) {
         LOGE("mod '%s' failed to load: %s", m.id.c_str(), err.c_str());
@@ -851,7 +821,7 @@ void Sync() {
 }
 
 void RunSync(void*) {
-    if (luart::AnyBusy() || script::AnyBusy()) {  // reached from inside a script callback: try again later
+    if (script::AnyBusy()) {  // reached from inside a script callback: try again later
         dispatch::Post(RunSync, nullptr, nullptr);
         return;
     }
@@ -1003,7 +973,6 @@ int SvcMods(ArkModInfo* out, int max) {
         if (!m->present && !m->loaded) continue;
         int errors = 0;
         for (const Part& p : m->parts) {
-            if (p.kind == Part::Lua) errors += luart::ErrorCount(p.script);
             if (p.kind == Part::Script) errors += script::ErrorCount(p.as);
         }
         std::string note = m->note;
@@ -1079,7 +1048,7 @@ void SvcSaveToggle(const void* owner, const char* label, int value) {
     if (Mod* m = ByOwner(owner); m && label) ConfigWrite(m, std::string("toggle.") + label, value ? "1" : "0");
 }
 
-int SvcBusy() { return luart::AnyBusy() || script::AnyBusy(); }
+int SvcBusy() { return script::AnyBusy(); }
 int SvcDumpSdk(const char* filter) {
     sdk::Result r = sdk::Dump(gModsDir + "/sdk", filter ? filter : "");
     if (!r.ok) LOGE("sdk dump failed: %s", r.error.c_str());

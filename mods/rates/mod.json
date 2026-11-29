@@ -10,5 +10,5 @@
   "dependencies": {
     "arkml.ui": "^1.0"
   },
-  "scripts": "rates.lua"
+  "scripts": "main.as"
 }

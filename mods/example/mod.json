@@ -1,0 +1,14 @@
+{
+  "id": "example",
+  "name": "Script Example",
+  "version": "1.0.0",
+  "description": "Example script: panel toggles, a window, HUD text, fields and functions of the game.",
+  "authors": [
+    "ArkModLoader"
+  ],
+  "loader": ">=1.0",
+  "dependencies": {
+    "arkml.ui": "^1.0"
+  },
+  "scripts": "main.as"
+}

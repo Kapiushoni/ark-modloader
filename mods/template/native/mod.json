@@ -1,0 +1,12 @@
+{
+  "id": "my_native_mod",
+  "name": "My Native Mod",
+  "version": "1.0.0",
+  "loader": ">=1.0",
+  "dependencies": {
+    "arkml.ui": "^1.0"
+  },
+  "native": [
+    "lib/arm64/libmy_mod.so"
+  ]
+}

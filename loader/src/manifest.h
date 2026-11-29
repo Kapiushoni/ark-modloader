@@ -37,7 +37,7 @@ struct Manifest {
     std::vector<Dependency> deps;       // required + optional
     std::vector<std::string> loadAfter, loadBefore;
     std::vector<std::string> native;    // libraries to dlopen, in order
-    std::string script;                 // script entry point (".as"; ".lua" until Lua is removed)
+    std::string script;                 // AngelScript entry point (".as")
     std::vector<Pak> paks;
     std::vector<std::string> warnings;  // unknown keys etc.: logged, not fatal
 };
