@@ -1,0 +1,11 @@
+{
+  "id": "turbo_dodo",
+  "name": "Turbo Dodo",
+  "version": "1.0.0",
+  "description": "Example of a mod made of files: a pak with an edited copy of the Dodo blueprint (6x walk speed) and a script that spawns it.",
+  "authors": ["ArkModLoader"],
+  "loader": ">=1.0",
+  "dependencies": { "arkml.ui": "^1.0" },
+  "paks": ["paks/turbo_dodo.pak"],
+  "scripts": "main.as"
+}

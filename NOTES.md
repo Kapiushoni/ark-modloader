@@ -357,3 +357,18 @@
   17:20:23, ~2 s after a script mod loaded, while churning mod folders in the world (Teleport
   window open, player had died and respawned before). Not reproduced by the same sequence nor by
   83 hot reloads of 5 script mods in the world afterwards.
+
+## Mod assets without the editor (2026-11-29)
+- tools/uasset.py reads / edits cooked 4.17 packages: they are "unversioned" (FileVersionUE4 = 0 ->
+  4.17 = 513), legacy -7, no custom versions. Name map entries carry two hashes: low = FCrc::
+  Strihash_DEPRECATED (MSB-first CRC table, uppercased), high = FCrc::StrCrc32 over 4-byte chars
+  (verified against all stored names). Adding a name shifts every summary offset field, the total
+  header size, BulkDataStartOffset and every export SerialOffset; adding a tag grows the export's
+  SerialSize and shifts later exports. New tags go before the export's "None" terminator.
+- Dodo_Character_BP: CDO Default__Dodo_Character_BP_C, component templates CollisionCylinder,
+  CharMoveComp (MaxWalkSpeed 65), CharacterMesh0. MaxWalkSpeed 65 -> 400 in a copy under
+  /Game/Mods/TurboDodo/ -> spawned instances walk at 400 (normal dodos 65). RelativeScale3D on the
+  capsule template does NOT stick: ARK scales dinos itself at spawn (Dodo Scale / GetAdultScale3D).
+- mods/turbo_dodo = pak + script + manifest; its pak is built from the user's own game files by
+  tools/make_turbo_dodo.py (game assets are never committed; *.pak ignored). Removing the mod
+  unmounts the pak and deletes its copy in files/arkml_paks.
