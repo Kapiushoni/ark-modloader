@@ -237,7 +237,8 @@ struct ModRowW {
     bool enabled = false, selected = false, armed = false;
 };
 struct ModsPanel {
-    UObject *host = nullptr, *scroll = nullptr, *info = nullptr, *back = nullptr, *refresh = nullptr, *sdk = nullptr;
+    UObject *host = nullptr, *scroll = nullptr, *info = nullptr, *back = nullptr, *refresh = nullptr, *sdk = nullptr,
+            *title = nullptr;
 } gMods;
 std::vector<ModRowW> gModRows;
 std::vector<ModRow> gModInfo;   // last data the rows were built from
@@ -474,6 +475,7 @@ void BuildModsPanel() {
     UObject* box = New(Class("VerticalBox"));
     gMods.info = nullptr;
     UObject* title = NewText(i18n::Tr("MODS").c_str(), 64);
+    gMods.title = title;
     SetPadding(AddChild(box, title), 6, 0, 0, 10);
     gMods.scroll = gStyleScroll ? New(reinterpret_cast<UObject*>(gStyleScroll->ClassPrivate), gStyleScroll)
                                 : New(Class("ScrollBox"));
@@ -544,6 +546,16 @@ void BuildModsPanel() {
     gModRows.clear();
 }
 
+void SetPanelList(UObject* list) {
+    umg::ClearChildren(gMods.scroll);
+    UObject* width = umg::New(umg::Class("SizeBox"));
+    umg::Call1(width, "SetWidthOverride", 1100.f);
+    umg::AddChild(width, list);
+    umg::AddChild(gMods.scroll, width);
+}
+
+void RefreshDetail();
+
 std::string InfoText() {
     if (!gInfoOverride.empty() && gFrame - gInfoFrame < 150) return gInfoOverride;
     for (const ModRow& m : gModInfo) {
@@ -563,6 +575,12 @@ void RefreshPanel() {
     if (!gMods.host) return;
     if (!gArmed.empty() && gFrame - gArmedFrame > 120) gArmed.clear();  // ~4 s to confirm
     gModInfo = mods::PanelRows();
+    if (!gDetailId.empty()) {  // a mod's page is shown in the panel instead of the list
+        RefreshDetail();
+        std::string info = InfoText();
+        if (info != gShownInfo) { umg::SetText(gMods.info, OneLine(info, 88).c_str()); gShownInfo = info; }
+        return;
+    }
     std::string key;
     for (const ModRow& m : gModInfo)
         key += m.id + '|' + m.name + '|' + m.version + '|' + m.authors + '|' + m.note + '|' + m.icon + '|' +
@@ -575,11 +593,7 @@ void RefreshPanel() {
         UObject* list = umg::New(umg::Class("VerticalBox"));
         for (const ModRow& m : gModInfo) BuildRow(list, m);
         if (gModInfo.empty()) umg::AddChild(list, NewText(i18n::Tr("No mods in the ArkMods folder").c_str(), 26));
-        umg::ClearChildren(gMods.scroll);
-        UObject* width = umg::New(umg::Class("SizeBox"));
-        umg::Call1(width, "SetWidthOverride", 1100.f);
-        umg::AddChild(width, list);
-        umg::AddChild(gMods.scroll, width);
+        SetPanelList(list);
     } else {
         for (ModRowW& r : gModRows) {
             bool sel = r.id == gSelected, armed = r.id == gArmed;
@@ -599,12 +613,14 @@ void RefreshPanel() {
 
 // ---- a mod's page (VIEW)
 void CloseDetail() {
-    if (gDetail.host) umg::SetVisibility(gDetail.host, umg::Vis::Collapsed);
+    if (gDetailId.empty()) return;
     gDetailId.clear();
+    gRowsKey.clear();  // the list is built again
+    if (gMods.title) umg::SetText(gMods.title, i18n::Tr("MODS").c_str());
 }
 
 void RefreshDetail() {
-    if (gDetailId.empty() || !gDetail.host) return;
+    if (gDetailId.empty() || !gMods.host) return;
     const ModRow* m = nullptr;
     for (const ModRow& x : gModInfo) if (x.id == gDetailId) m = &x;
     if (!m) { CloseDetail(); return; }
@@ -622,13 +638,13 @@ void RefreshDetail() {
         for (const Row& r : gDetailRows) gActions.erase(r.button);
         gDetailRows.clear();
         gDetailValues.clear();
-        umg::SetText(gDetail.title, m->name.c_str());
+        umg::SetText(gMods.title, m->name.c_str());
         UObject* list = umg::New(umg::Class("VerticalBox"));
         std::string head = (m->version.empty() ? "" : "v" + m->version + "   ") + ByLine(*m);
         UObject* h = NewText(head.c_str(), 24);
         umg::SetTextColor(h, kVersion.r, kVersion.g, kVersion.b);
         umg::SetPadding(umg::AddChild(list, h), 8, 0, 8, 6);
-        for (const std::string& line : Wrap(m->description.empty() ? i18n::Tr("no description") : m->description, 46))
+        for (const std::string& line : Wrap(m->description.empty() ? i18n::Tr("no description") : m->description, 80))
             umg::SetPadding(umg::AddChild(list, NewText(line.c_str(), 22)), 8, 0, 8, 2);
         if (!m->note.empty()) {
             UObject* n = NewText(i18n::Tr(m->note).c_str(), 20);
@@ -662,7 +678,7 @@ void RefreshDetail() {
                 gDetailValues.push_back(nullptr);
             }
         }
-        SetList(gDetail, list);
+        SetPanelList(list);
     } else {
         for (size_t i = 0; i < gDetailRows.size(); ++i)
             if (gDetailValues[i]) SetOnOff(gDetailRows[i], *gDetailValues[i] != 0);
@@ -670,15 +686,9 @@ void RefreshDetail() {
 }
 
 void OpenDetail(const std::string& id) {
-    if (!gDetail.host) {
-        gDetail = BuildFrame("");
-        gActions[gDetail.close] = Action{Action::CloseDetail};
-    }
     gDetailId = id;
     gDetailKey.clear();
-    umg::SetVisibility(gMods.host, umg::Vis::Collapsed);
-    umg::SetVisibility(gDetail.host, umg::Vis::Visible);
-    RefreshDetail();
+    RefreshPanel();
 }
 
 void CloseWindows() {
@@ -686,10 +696,18 @@ void CloseWindows() {
     for (auto& w : gWindows) w.second.open = false;
 }
 
+UObject* MenuButtons() {  // the main menu's VerticalBox ButtonPanel (PLAY / OPTIONS / EXIT / MODS)
+    if (!gMenuExit || !engine::IsValid(gMenuExit)) return nullptr;
+    UObject* exitPanel = umg::ParentOf(gMenuExit);
+    return exitPanel ? umg::ParentOf(exitPanel) : nullptr;
+}
+
 void SetOpen(bool open) {
     if (open) CloseWindows();
     gOpen = open;
     CloseDetail();
+    if (UObject* buttons = engine::IsMainMenu() ? MenuButtons() : nullptr)
+        umg::SetVisibility(buttons, open ? umg::Vis::Collapsed : umg::Vis::SelfHitTestInvisible);
     gArmed.clear();
     if (!gMods.host) return;
     umg::SetVisibility(gMods.host, open ? umg::Vis::Visible : umg::Vis::Collapsed);
@@ -1056,7 +1074,10 @@ void ApplyActions() {
     for (const Action& a : todo) {
         switch (a.kind) {
             case Action::TogglePanel: SetOpen(!gOpen); break;
-            case Action::ClosePanel: SetOpen(false); break;
+            case Action::ClosePanel:  // BACK: from a mod's page to the list, from the list out
+                if (!gDetailId.empty()) { CloseDetail(); RefreshPanel(); }
+                else SetOpen(false);
+                break;
             case Action::EnableMod:  // loading/unloading never happens in the middle of input handling
                 dispatch::Post(ApplyEnable, new std::pair<std::string, bool>(a.file, a.enable), nullptr);
                 break;
@@ -1092,10 +1113,7 @@ void ApplyActions() {
                 }
                 break;
             case Action::ViewMod: gSelected = a.file; OpenDetail(a.file); break;
-            case Action::CloseDetail:
-                CloseDetail();
-                if (gOpen && gMods.host) umg::SetVisibility(gMods.host, umg::Vis::Visible);
-                break;
+            case Action::CloseDetail: CloseDetail(); RefreshPanel(); break;
             case Action::Refresh:
                 mods::Rescan();
                 gRowsKey.clear();
