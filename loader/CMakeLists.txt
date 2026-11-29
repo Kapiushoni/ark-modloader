@@ -20,7 +20,7 @@ target_link_libraries(arkmodloader PRIVATE log dl)
 target_link_options(arkmodloader PRIVATE -static-libstdc++ -Wl,--gc-sections -s)
 
 # Example mods
-foreach(mod hello_menu cheat_menu)
+foreach(mod hello_menu cheat_menu perf)
     add_library(${mod} SHARED ../mods/${mod}/${mod}.cpp)
     target_include_directories(${mod} PRIVATE include)
     target_compile_options(${mod} PRIVATE -fvisibility=hidden -O2 -Wall)

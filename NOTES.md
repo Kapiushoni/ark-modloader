@@ -234,3 +234,38 @@
 - Templates: mods/template/my_mod.lua (verified: MaxWalkSpeed 492.8 -> 1200 via the MY FEATURE row,
   restored on unload) and my_mod.cpp (builds with the one-line clang++ from QUICKSTART, loads, init 0).
   mods/QUICKSTART.md = "first mod in 5 minutes".
+
+## Performance on MuMu (2026-11-26)
+- Hardware tested: i5-13420H, Intel UHD only. MuMu instance: 1280x720, 6 vCPU / 6 GB, Vulkan renderer.
+- FPS cap: ShooterGame/Config/DefaultEngine.ini (pakchunk0) has `SmoothedFrameRateRange` upper bound
+  30 (bSmoothFrameRate=true from BaseEngine). Override in the user's
+  `files/ShooterGame/Saved/Config/Android/Engine.ini` with `[/Script/Engine.Engine]`
+  UpperBound 61 — the game keeps it (re-saved after a run). Engine is UE 4.17, TCHAR = 4 bytes.
+- Measured with SurfaceFlinger `--latency` on the game's BLAST layer (main menu flythrough, very noisy:
+  only alternating A/B samples are meaningful). On battery ~17-20 FPS, on AC ~22-25 (peaks 40-50).
+- Bottleneck: not the GPU (host 3D ~20%), not one saturated thread: game thread ~75%, render thread
+  ~55-60% — both wait, most likely on the emulator's GL bridge. DX vs Vulkan renderer: ~17 vs ~19.
+- Already on in the game: a.ParallelAnimUpdate/Evaluation, tick.AllowAsyncComponentTicks,
+  r.OneFrameThreadLag, gc.AllowParallelGC; r.AllowOcclusionQueries=0. RHI.SyncIntervalOgl=1.
+- A/B, no effect: RHI.SyncIntervalOgl 0, OpenGL.UseMapBuffer 0 (first +2.5 did not reproduce over 14
+  pairs), async tick dispatch/end-of-frame + forced parallel anim (slightly worse), OpenGL
+  .UseStagingBuffer 0 (worse), loader + all mods vs none (no difference), MuMuVMMHeadless High priority.
+  MuMu already pins its VM process to the P-cores (affinity 0xFF).
+- mods/perf (libperf.so): reads/writes any int/float/bool cvar by name via
+  FConsoleManager::FindConsoleVariable + vtable slots matched against the exported
+  FConsoleVariable*<T>::GetFloat/Set symbols; perf.ini `cvar = value` live, "-" restores. All "-"
+  by default. Not tested in a loaded map (dinos) — the remaining idea is throttling distant dinos'
+  tick/animation, which needs in-world measurement.
+- In a loaded map (The Island, standing still, 11 PrimalDinoCharacter in memory): freezing every dino
+  (actor, mesh, movement and AI controller ticks off) vs normal, 8 A/B pairs: 25.8 vs 25.1 FPS — no
+  gain, so throttling distant dinos cannot help. Host GPU 3D 30-45% in the world. FPS swings 18-32
+  even on a static view: the limit is the emulator's frame pipeline, not game-side CPU or GPU work.
+- The game already runs on the Vulkan RHI on MuMu (not GLES): the UE4 game thread calls vkCreateDevice
+  (goldfish_vulkan "Detected Unreal Engine game", vulkan.ranchu.so loaded) and the process has an
+  RHIThread, which UE 4.17 only creates for Vulkan. So the OpenGL.* / RHI.SyncIntervalOgl A/B tests above
+  could not have had an effect. GameUserSettings.ini lives in /data/data/<pkg>/files/ShooterGame/Saved/
+  Config/Android/ (internal storage, root only), not on /sdcard.
+- vCPU count, main menu, on AC, 60 s windows (SurfaceFlinger --latency on the BLAST layer): 6 vCPU
+  33.8/30.8/26.7; 12 vCPU (max, = all host threads) 30.6/27.0/27.4/25.1 after warm-up; 6 vCPU again
+  24.6/25.1/24.3/17.6 (redwood scene). No gain from more cores; the menu flythrough cycles beach/snow/
+  redwoods and the scene changes FPS more than the setting does. Left at 6 vCPU.
