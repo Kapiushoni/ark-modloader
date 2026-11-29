@@ -356,9 +356,7 @@ std::vector<std::string> Wrap(const std::string& text, size_t width) {
         wordLen = 0;
     };
     for (char c : text) {
-        if (c == ' ' || c == '
-') { flushWord(); if (c == '
-') { lines.push_back(line); line.clear(); lineLen = 0; } continue; }
+        if (c == ' ' || c == '\n') { flushWord(); if (c == '\n') { lines.push_back(line); line.clear(); lineLen = 0; } continue; }
         word += c;
         if ((static_cast<unsigned char>(c) & 0xC0) != 0x80) ++wordLen;
     }
