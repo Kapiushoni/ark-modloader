@@ -269,3 +269,31 @@
   33.8/30.8/26.7; 12 vCPU (max, = all host threads) 30.6/27.0/27.4/25.1 after warm-up; 6 vCPU again
   24.6/25.1/24.3/17.6 (redwood scene). No gain from more cores; the menu flythrough cycles beach/snow/
   redwoods and the scene changes FPS more than the setting does. Left at 6 vCPU.
+
+## v1.0 work (2026-11-29) — mod folders + pak mounting
+- Mods are folders with mod.json (see mods/MANIFEST.md); resolver verified on MuMu: missing dep,
+  version mismatch, loader version, duplicate id, two separate cycles reported separately, optional
+  dep, dependent unloaded before / reloaded after its dependency, folder removal, config.ini edits do
+  not reload, panel ON/OFF, old ArkMods/<id>.ini + mods.ini keys migrated.
+- adb push cannot create sub-folders under Android/data on Android 12 (secure_mkdirs: chown EPERM):
+  deploy.sh pushes to /data/local/tmp and `cp -r` from there (shell can).
+- Game paks: OBB = stored zip; main obb holds pakchunk0-Android.pak (34285 files, mount ../../../),
+  patch obb pakchunk1-Android.pak (23609 files, mount ../../../ShooterGame/Content/PrimalEarth/).
+  Pak version 4, index NOT encrypted, entries zlib (64 KB blocks) or stored, none encrypted, no .sig
+  files; cooked as .uasset + .uexp (+ .ubulk). In-data entry header = index entry with Offset 0;
+  v4 block offsets are absolute; SHA1 over the stored (compressed) bytes. tools/pak.py reads
+  (also straight from an .obb) and writes this format (verified byte layout against the game's).
+- Mounting: FPlatformFileManager::Get() -> FindPlatformFile(L"PakFile") -> FPakPlatformFile::Mount(
+  file, order, mountpoint|null). The engine's Android file layer only opens paths relative to
+  /data/data/<pkg>/files (leading "/" and every "../" are dropped: absolute /sdcard paths and
+  "../../../../sdcard/..." both fail) -> the loader copies mod paks to files/arkml_paks/<id>/ (only
+  when size/mtime differ) and mounts "../../../arkml_paks/<id>/x.pak" at order 1000 + manifest order.
+  Unsigned paks mount fine (no signing check in this build).
+- Verified: a pak with copies of game assets under a NEW path (/Game/Mods/PakTest/...) loads:
+  DinoColorSet_Galli_C and Dodo_Character_BP_C (BlueprintGeneratedClass) from the mod pak; the Dodo
+  copy spawns in M_TheIsland and walks around (AI, mesh, status component OK). Cooked packages do
+  not store their own path in a way that breaks loading from another path. Pak hot reload
+  (unmount -> copy -> mount) works. Classes loaded in the main menu are GC'd on map travel unless
+  referenced: load them when needed.
+- Creating NEW blueprint logic still needs the UE 4.17 editor (cook for Android, project named
+  ShooterGame); without it: copies of game assets with edited properties (next: uasset/uexp editor).

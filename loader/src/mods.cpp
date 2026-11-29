@@ -25,6 +25,7 @@
 #include "log.h"
 #include "lua_runtime.h"
 #include "manifest.h"
+#include "pak.h"
 #include "ui.h"
 
 namespace mods {
@@ -94,7 +95,7 @@ void Refresh(Config& c) {
 // each part has its own owner token (library base address / script object) that everything it
 // registers through the API is attributed to.
 struct Part {
-    enum Kind { Native, Lua } kind;
+    enum Kind { Pak, Native, Lua } kind;
     std::string file;              // relative to the mod folder
     const void* owner = nullptr;
     luart::Script* script = nullptr;
@@ -445,7 +446,10 @@ bool UnloadParts(Mod& m) {
     if (m.InlineHooks()) return false;
     for (auto it = m.parts.rbegin(); it != m.parts.rend(); ++it) {
         Part& p = *it;
-        if (p.kind == Part::Lua) {
+        if (p.kind == Part::Pak) {
+            // Objects already loaded from it stay in memory; new loads no longer see its files.
+            if (!pak::Unmount(m.dir + "/" + p.file, m.id)) LOGE("  %s: unmounting %s failed", m.id.c_str(), p.file.c_str());
+        } else if (p.kind == Part::Lua) {
             luart::Unload(p.script);  // runs shutdown(), drops registrations, closes the state
         } else {
             if (p.shutdown) p.shutdown();
@@ -525,12 +529,18 @@ bool Load(Mod& m) {
     std::string err;
     bool ok = true;
     for (const manifest::Pak& p : m.man.paks) {
-        (void)p;
-        LOG("  %s: pak files are not supported yet, skipped", m.id.c_str());
-        break;
+        std::string e;
+        if (!(ok = pak::Mount(m.dir + "/" + p.file, m.id, pak::kModBase + p.order, p.mount, &e))) {
+            err = p.file + ": " + e;
+            break;
+        }
+        m.parts.push_back(Part{Part::Pak, p.file});
+        LOG("  mounted %s (order %d%s%s)", p.file.c_str(), pak::kModBase + p.order, p.mount.empty() ? "" : ", at ",
+            p.mount.c_str());
     }
-    for (const std::string& lib : m.man.native)
-        if (!(ok = LoadNative(m, lib, &err))) break;
+    if (ok)
+        for (const std::string& lib : m.man.native)
+            if (!(ok = LoadNative(m, lib, &err))) break;
     if (ok && !m.man.script.empty()) {
         if (EndsWith(m.man.script, ".lua")) ok = LoadLua(m, m.man.script, &err);
         else ok = false, err = m.man.script + ": AngelScript is not available yet";
@@ -750,6 +760,12 @@ void Sync() {
             m->note = b->second;
         } else if (m->loaded) m->note.clear();
     }
+    // Pak copies are kept only for mods that have them mounted.
+    std::set<std::string> paks;
+    for (Mod* m : gLoadOrder)
+        for (const Part& p : m->parts)
+            if (p.kind == Part::Pak) paks.insert(m->id);
+    pak::Prune(paks);
     // Mods whose folder is gone and that are unloaded can be forgotten.
     gMods.erase(std::remove_if(gMods.begin(), gMods.end(), [](auto& m) { return !m->present && !m->loaded; }),
                 gMods.end());
@@ -776,6 +792,7 @@ void QueueSync() {
 void Setup(const std::string& modsDir, const std::string& cacheDir, const char* loaderVersion) {
     gModsDir = modsDir;
     gCacheDir = cacheDir;
+    pak::Setup(cacheDir.substr(0, cacheDir.rfind('/')));  // the app's files folder
     manifest::ParseVersion(loaderVersion, &gLoaderVersion);
     mkdir(cacheDir.c_str(), 0700);
     // Copies from previous runs are not mapped in this process: safe to delete.
