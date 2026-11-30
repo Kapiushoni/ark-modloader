@@ -124,7 +124,7 @@ ark::HookNative("_ZNK16APrimalCharacter12GetMaxHealthEv", function(ark::NativeCa
 `Object(i)` — аргумент как объект, `FloatArg(i)` / `SetFloatArg`, `DoubleArg(i)` — вещественные (s0..s7),
 `CallOriginal()`, `Return` / `SetReturn`, `FloatReturn` / `SetFloatReturn`. Не вызвал оригинал и не задал
 результат — оригинал выполнится сам. Ограничения: аргументы только в регистрах (до 8 целых и 8 вещественных),
-до 32 разных функций на игру; вызовы не из игрового потока идут в оригинал без скрипта. При выгрузке мода
+вызовы не из игрового потока идут в оригинал без скрипта. При выгрузке мода
 его обработчики снимаются, мод перезагружается на ходу. Пример: `examples_as/native_hooks`.
 
 `ark::Params` в хуках: `GetFloat/SetFloat`, `GetInt/SetInt`, `GetBool/SetBool`, `GetObject/SetObject`,

@@ -5,18 +5,18 @@
 //       c.CallOriginal();                         // optional: without it the original runs after you
 //   });
 //
-// Each hooked function gets a permanent inline hook to a stub from a fixed pool. The stub saves the
-// argument registers (x0-x8, d0-d7), the dispatcher runs the scripts' handlers (game thread only;
-// other threads and nested calls go straight to the original), then returns x0 / d0. Unloading a
-// script removes its handlers; the patch stays and just passes through, so script mods keep
-// reloading live. Limits: arguments must fit in registers (8 integer/pointer + 8 float); the
-// function's prologue must have no pc-relative instruction (the inline hook says so).
+// Each hooked function gets a permanent inline hook to a small thunk written at run time, so there
+// is no limit on the number of hooked functions. The thunk loads its Slot* into x16 and jumps to the
+// common stub, which saves the argument registers (x0-x8, d0-d7); the dispatcher runs the scripts'
+// handlers (game thread only; other threads and nested calls go straight to the original), then
+// returns x0 / d0. Unloading a script removes its handlers; the patch stays and just passes through,
+// so script mods keep reloading live. Limits: arguments must fit in registers (8 integer/pointer +
+// 8 float); the function's prologue must have no pc-relative instruction (the inline hook says so).
 #include <pthread.h>
+#include <sys/mman.h>
 
 #include <algorithm>
-#include <array>
 #include <cstring>
-#include <utility>
 #include <map>
 #include <memory>
 #include <vector>
@@ -39,7 +39,7 @@ struct ArkNativeRegs {        // layout used by the asm below
 static_assert(sizeof(ArkNativeRegs) == 176, "regs layout");
 
 extern "C" {
-void arkml_native_dispatch(int slot, ArkNativeRegs* r);
+void arkml_native_dispatch(void* slot, ArkNativeRegs* r);
 void* arkml_native_dispatch_ptr = reinterpret_cast<void*>(&arkml_native_dispatch);
 }
 
@@ -71,8 +71,8 @@ __attribute__((naked)) void CallWithRegs(void* fn, ArkNativeRegs* r) {
         "ret\n");
 }
 
-template <int I>
-__attribute__((naked)) void Stub() {
+// Entered from a thunk with x16 = the Slot*; everything else is as at the hooked function's entry.
+__attribute__((naked)) void CommonStub() {
     asm volatile(
         "sub sp, sp, #176\n"
         "stp x0, x1, [sp, #0]\n"
@@ -86,7 +86,7 @@ __attribute__((naked)) void Stub() {
         "str x8, [sp, #128]\n"
         "stp x29, x30, [sp, #160]\n"
         "mov x29, sp\n"
-        "mov x0, %0\n"
+        "mov x0, x16\n"
         "mov x1, sp\n"
         "adrp x16, arkml_native_dispatch_ptr\n"
         "ldr x16, [x16, :lo12:arkml_native_dispatch_ptr]\n"
@@ -95,24 +95,55 @@ __attribute__((naked)) void Stub() {
         "ldr d0, [sp, #144]\n"
         "ldp x29, x30, [sp, #160]\n"
         "add sp, sp, #176\n"
-        "ret\n" ::"i"(I));
+        "ret\n");
 }
 
-constexpr int kSlots = 32;
-template <int... I>
-constexpr std::array<void (*)(), sizeof...(I)> MakeStubs(std::integer_sequence<int, I...>) { return {&Stub<I>...}; }
-const auto kStubs = MakeStubs(std::make_integer_sequence<int, kSlots>{});
-
 struct Handler { Script* s; Callback* cb; };
+
+}  // namespace
+
 struct Slot {
+    int id = 0;
     void* target = nullptr;
     void* original = nullptr;  // trampoline to the original code
     std::string symbol;
     std::vector<Handler> handlers;
 };
-Slot gSlots[kSlots];
-int gUsed = 0;
-thread_local int tInside[kSlots];
+
+namespace {
+
+std::vector<Slot*> gSlots;              // never freed: patched code points at them; changed on the game thread
+thread_local std::vector<int> tInside;  // per slot id: calls of that function running on this thread
+
+int& Inside(const Slot* slot) {
+    if (tInside.size() <= static_cast<size_t>(slot->id)) tInside.resize(slot->id + 16);
+    return tInside[slot->id];
+}
+
+// Thunk (32 bytes): ldr x16, =slot; ldr x17, =CommonStub; br x17; nop; .quad slot; .quad CommonStub.
+// x16 / x17 are the intra-procedure-call scratch registers, free at a function's entry.
+void* MakeThunk(Slot* slot) {
+    static uint8_t* page = nullptr;
+    static size_t used = 0;
+    constexpr size_t kPage = 4096, kSize = 32;
+    if (!page || used + kSize > kPage) {
+        void* p = mmap(nullptr, kPage, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (p == MAP_FAILED) return nullptr;
+        page = static_cast<uint8_t*>(p);
+        used = 0;
+    }
+    auto* t = reinterpret_cast<uint32_t*>(page + used);
+    t[0] = 0x58000090;  // ldr x16, #16  -> slot
+    t[1] = 0x580000B1;  // ldr x17, #20  -> stub (byte 24)
+    t[2] = 0xD61F0220;  // br x17
+    t[3] = 0xD503201F;  // nop
+    void* stub = reinterpret_cast<void*>(&CommonStub);
+    std::memcpy(t + 4, &slot, 8);
+    std::memcpy(t + 6, &stub, 8);
+    __builtin___clear_cache(reinterpret_cast<char*>(t), reinterpret_cast<char*>(t + 8));
+    used += kSize;
+    return t;
+}
 
 // What a handler sees (valid during the call).
 struct NativeCall {
@@ -124,9 +155,9 @@ struct NativeCall {
 void CallOriginal(NativeCall* c) {
     if (c->originalCalled) return;
     c->originalCalled = true;
-    ++tInside[c->slot - gSlots];
+    ++Inside(c->slot);
     CallWithRegs(c->slot->original, c->r);
-    --tInside[c->slot - gSlots];
+    --Inside(c->slot);
 }
 
 uint64_t Arg(asUINT i, NativeCall* c) { return i < 8 ? c->r->x[i] : (Throw("NativeCall: argument index 0..7"), 0); }
@@ -153,43 +184,28 @@ float GetFloatReturn(NativeCall* c) { float f; std::memcpy(&f, &c->r->retD, size
 void SetFloatReturn(float v, NativeCall* c) { std::memcpy(&c->r->retD, &v, sizeof v); c->returnSet = true; }
 bool OriginalCalled(NativeCall* c) { return c->originalCalled; }
 
-void DispatchSlot(int i, ArkNativeRegs* r) {
-    Slot& slot = gSlots[i];
-    r->retX = 0;
-    r->retD = 0;
-    if (slot.handlers.empty() || tInside[i] > 0 || !dispatch::OnGameThread()) {
-        ++tInside[i];
-        CallWithRegs(slot.original, r);
-        --tInside[i];
-        return;
-    }
-    NativeCall c{r, &slot};
-    std::vector<Handler> hs = slot.handlers;  // a handler may unload its mod
-    ++tInside[i];  // the function called again from inside a handler goes to the original
-    for (const Handler& h : hs) {
-        if (h.s->dead) continue;
-        Call(h.s, h.cb->fn, [&](asIScriptContext* ctx) { ctx->SetArgAddress(0, &c); });
-    }
-    --tInside[i];
-    if (!c.originalCalled && !c.returnSet) CallOriginal(&c);
-}
-
 bool HookNative(const std::string& symbol, asIScriptFunction* fn) {
     Script* s = Current();
     if (!s || !fn) { if (fn) fn->Release(); return false; }
     void* target = engine::Sym(symbol.c_str());
     if (!target) { fn->Release(); Throw("HookNative: symbol not found: " + symbol); return false; }
     Slot* slot = nullptr;
-    for (int i = 0; i < gUsed; ++i) if (gSlots[i].target == target) slot = &gSlots[i];
+    for (Slot* x : gSlots) if (x->target == target) slot = x;
     if (!slot) {
-        if (gUsed == kSlots) { fn->Release(); Throw("HookNative: all 32 native hook slots are used"); return false; }
-        const char* err = "?";
-        void* orig = hook::InlineHook(target, reinterpret_cast<void*>(kStubs[gUsed]), &err);
-        if (!orig) { fn->Release(); Throw("HookNative " + symbol + ": " + err); return false; }
-        slot = &gSlots[gUsed++];
-        slot->target = target;
-        slot->original = orig;
-        slot->symbol = symbol;
+        auto* fresh = new Slot;
+        fresh->id = static_cast<int>(gSlots.size());
+        fresh->target = target;
+        fresh->symbol = symbol;
+        const char* err = "mmap thunk failed";
+        void* thunk = MakeThunk(fresh);
+        void* orig = thunk ? hook::InlineHook(target, thunk, &err) : nullptr;
+        if (!orig) { delete fresh; fn->Release(); Throw("HookNative " + symbol + ": " + err); return false; }
+        // Another thread may enter the thunk right after the patch, before `original` is set:
+        // InlineHook returns the trampoline only after patching, so publish it at once; until
+        // then DispatchSlot waits for it (a few instructions).
+        __atomic_store_n(&fresh->original, orig, __ATOMIC_RELEASE);
+        gSlots.push_back(fresh);
+        slot = fresh;
         LOG("script: native hook on %s", symbol.c_str());
     }
     Callback* cb = Keep(s, fn);
@@ -199,6 +215,28 @@ bool HookNative(const std::string& symbol, asIScriptFunction* fn) {
 }
 
 }  // namespace
+
+void DispatchSlot(Slot& slot, ArkNativeRegs* r) {
+    r->retX = 0;
+    r->retD = 0;
+    while (!__atomic_load_n(&slot.original, __ATOMIC_ACQUIRE)) {}  // see HookNative
+    int& inside = Inside(&slot);
+    if (slot.handlers.empty() || inside > 0 || !dispatch::OnGameThread()) {
+        ++inside;
+        CallWithRegs(slot.original, r);
+        --inside;
+        return;
+    }
+    NativeCall c{r, &slot};
+    std::vector<Handler> hs = slot.handlers;  // a handler may unload its mod
+    ++inside;  // the function called again from inside a handler goes to the original
+    for (const Handler& h : hs) {
+        if (h.s->dead) continue;
+        Call(h.s, h.cb->fn, [&](asIScriptContext* ctx) { ctx->SetArgAddress(0, &c); });
+    }
+    --inside;
+    if (!c.originalCalled && !c.returnSet) CallOriginal(&c);
+}
 
 void RegisterNativeHooks(asIScriptEngine* e) {
     auto R = [](int r, const char* what) { Check(r, "register", what); };
@@ -222,12 +260,14 @@ void RegisterNativeHooks(asIScriptEngine* e) {
 }
 
 void DropNativeHooks(Script* s) {
-    for (int i = 0; i < gUsed; ++i) {
-        auto& h = gSlots[i].handlers;
-        h.erase(std::remove_if(h.begin(), h.end(), [&](const Handler& x) { return x.s == s; }), h.end());
+    for (Slot* x : gSlots) {
+        auto& h = x->handlers;
+        h.erase(std::remove_if(h.begin(), h.end(), [&](const Handler& v) { return v.s == s; }), h.end());
     }
 }
 
 }  // namespace script
 
-extern "C" void arkml_native_dispatch(int slot, ArkNativeRegs* r) { script::DispatchSlot(slot, r); }
+extern "C" void arkml_native_dispatch(void* slot, ArkNativeRegs* r) {
+    script::DispatchSlot(*static_cast<script::Slot*>(slot), r);
+}
