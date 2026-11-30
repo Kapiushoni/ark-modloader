@@ -42,29 +42,5 @@ void OpenSettings(const void* owner, const char* title);
 void SetModal(int open);
 int AnyWindowOpen();
 
-// What the panel shows for one mod (provided by the mods module).
-struct ModRow {
-    std::string id;        // key for SetEnabled
-    std::string name;
-    bool enabled;          // user's choice (persisted)
-    bool loaded;           // currently running
-    std::string note;      // e.g. "restart the game to apply", "failed to load - see loader.log"
-    std::vector<const void*> owners;  // owner tokens of its loaded parts (toggles are looked up by them)
-    bool hasSettings;      // its config.ini has settings (other than remembered toggles)
-
-    bool Owns(const void* o) const {
-        for (const void* x : owners) if (x == o) return true;
-        return false;
-    }
-    const void* Owner() const { return owners.empty() ? nullptr : owners[0]; }
-    std::string version, description, authors, icon;  // from mod.json; icon = full path or ""
-};
-
-// One "key = value" line of a mod's ini, for the SETTINGS window.
-struct Setting {
-    std::string key, value;
-    bool ranged;           // the mod declared min/max/step for it
-    float min, max, step;
-};
 
 }  // namespace ui

@@ -33,9 +33,9 @@ endforeach()
 
 # The in-game UI as a mod (mods/arkml_ui, id "arkml.ui"): built from its own sources plus the
 # loader's engine helpers, talking to the loader only through ArkModAPI and the "loader" service.
-add_library(arkml_ui SHARED ../mods/arkml_ui/src/main.cpp ../mods/arkml_ui/src/ui.cpp ../mods/arkml_ui/src/umg.cpp
-    ../mods/arkml_ui/src/shim.cpp ../mods/arkml_ui/src/script_ui.cpp ../mods/arkml_ui/src/texture.cpp src/engine.cpp src/elfsym.cpp src/i18n.cpp)
-target_include_directories(arkml_ui PRIVATE ../mods/arkml_ui/src include src angelscript/include)
+add_library(arkml_ui SHARED ../mods/arkml_ui/src/main.cpp ../mods/arkml_ui/src/ui.cpp ../mods/shared/umg.cpp
+    ../mods/shared/shim.cpp ../mods/arkml_ui/src/script_ui.cpp ../mods/shared/texture.cpp src/engine.cpp src/elfsym.cpp src/i18n.cpp)
+target_include_directories(arkml_ui PRIVATE ../mods/arkml_ui/src ../mods/shared include src angelscript/include)
 target_compile_options(arkml_ui PRIVATE -fvisibility=hidden -O2 -Wall)
 target_link_libraries(arkml_ui PRIVATE log dl)
 target_link_options(arkml_ui PRIVATE -static-libstdc++ -Wl,--gc-sections -s)
@@ -43,9 +43,9 @@ set_target_properties(arkml_ui PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINAR
 
 # The MODS screen (mods/arkml_modmenu, id "arkml.modmenu"), built on arkml.ui's service.
 add_library(arkml_modmenu SHARED ../mods/arkml_modmenu/src/main.cpp ../mods/arkml_modmenu/src/menu.cpp
-    ../mods/arkml_ui/src/umg.cpp ../mods/arkml_ui/src/texture.cpp ../mods/arkml_ui/src/shim.cpp
+    ../mods/shared/umg.cpp ../mods/shared/texture.cpp ../mods/shared/shim.cpp
     src/engine.cpp src/elfsym.cpp src/i18n.cpp)
-target_include_directories(arkml_modmenu PRIVATE ../mods/arkml_modmenu/src ../mods/arkml_ui/src include src)
+target_include_directories(arkml_modmenu PRIVATE ../mods/arkml_modmenu/src ../mods/shared include src)
 target_compile_options(arkml_modmenu PRIVATE -fvisibility=hidden -O2 -Wall)
 target_link_libraries(arkml_modmenu PRIVATE log dl)
 target_link_options(arkml_modmenu PRIVATE -static-libstdc++ -Wl,--gc-sections -s)

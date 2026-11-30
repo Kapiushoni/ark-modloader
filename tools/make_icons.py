@@ -1,4 +1,4 @@
-"""Draws the PNG icons of the MODS panel (mods/arkml_ui/icons) and of the bundled mods (<mod>/icon.png).
+"""Draws the PNG icons of the MODS panel (mods/arkml_modmenu/icons) and of the bundled mods (<mod>/icon.png).
 
 usage: python -I tools/make_icons.py        (needs Pillow)
 Shapes are drawn at 4x and scaled down for smooth edges.
@@ -95,6 +95,15 @@ def icon_ui():
     return img, n
 
 
+def icon_uilib():  # a window with a title bar and two controls
+    img, d, n = tile((60, 100, 130), (20, 40, 56))
+    d.rounded_rectangle(P(18, 24, 110, 104), radius=8 * S, fill=(14, 34, 44, 255), outline=WHITE, width=4 * S)
+    d.rectangle(P(20, 26, 108, 42), fill=WHITE)
+    d.rounded_rectangle(P(30, 54, 98, 66), radius=4 * S, fill=CYAN)
+    d.rounded_rectangle(P(30, 76, 70, 90), radius=4 * S, outline=WHITE, width=3 * S)
+    return img, n
+
+
 def icon_cheat():
     img, d, n = tile((150, 70, 40), (70, 24, 14))
     pts = []
@@ -155,12 +164,12 @@ def icon_turbo():
 
 
 def main():
-    ui = os.path.join(ROOT, "arkml_ui", "icons")
+    ui = os.path.join(ROOT, "arkml_modmenu", "icons")
     for name, fn in (("check_on", lambda: checkbox(True)), ("check_off", lambda: checkbox(False)),
                      ("trash", trash), ("info", info)):
         img, n = fn()
         save(img, n, os.path.join(ui, name + ".png"))
-    for folder, fn in (("arkml_ui", icon_ui), ("cheat_menu", icon_cheat), ("hello_menu", icon_hello),
+    for folder, fn in (("arkml_modmenu", icon_ui), ("arkml_ui", icon_uilib), ("cheat_menu", icon_cheat), ("hello_menu", icon_hello),
                        ("example", icon_example), ("spawner", icon_spawner), ("teleport", icon_teleport),
                        ("rates", icon_rates), ("turbo_dodo", icon_turbo)):
         img, n = fn()

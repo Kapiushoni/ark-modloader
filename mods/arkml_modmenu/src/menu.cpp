@@ -352,11 +352,22 @@ void BuildRow(UObject* list, const ModRow& m) {
     umg::SetFill(s, 1);
     umg::SetAlign(s, umg::HLeft, umg::VCenter);
 
-    s = umg::AddChild(line, IconButton(UiIcon(m.enabled ? "check_on" : "check_off"), 58, &r.check, &r.checkImg));
-    umg::SetAlign(s, umg::HRight, umg::VCenter);
-    s = umg::AddChild(line, IconButton(UiIcon("trash"), 50, &r.trash, &r.trashImg));
-    umg::SetAlign(s, umg::HRight, umg::VCenter);
-    umg::SetPadding(s, 10, 0, 10, 0);
+    // The menu and the library it runs on cannot be switched off or removed from the menu itself
+    // (there would be no way back in game).
+    const bool required = m.id == "arkml.ui" || m.id == "arkml.modmenu";
+    if (required) {
+        UObject* req = NewText(i18n::Tr("REQUIRED").c_str(), 20);
+        umg::SetTextColor(req, kTextDim.r, kTextDim.g, kTextDim.b);
+        s = umg::AddChild(line, req);
+        umg::SetAlign(s, umg::HRight, umg::VCenter);
+        umg::SetPadding(s, 0, 0, 24, 0);
+    } else {
+        s = umg::AddChild(line, IconButton(UiIcon(m.enabled ? "check_on" : "check_off"), 58, &r.check, &r.checkImg));
+        umg::SetAlign(s, umg::HRight, umg::VCenter);
+        s = umg::AddChild(line, IconButton(UiIcon("trash"), 50, &r.trash, &r.trashImg));
+        umg::SetAlign(s, umg::HRight, umg::VCenter);
+        umg::SetPadding(s, 10, 0, 10, 0);
+    }
     UObject* viewText = NewText(i18n::Tr("VIEW").c_str(), 26);
     UObject* view = Outlined(viewText, kOutlineSel, kViewBg, &r.view, 26, 8);
     s = umg::AddChild(line, view);
@@ -374,8 +385,8 @@ void BuildRow(UObject* list, const ModRow& m) {
     umg::SetPadding(umg::AddChild(list, outline), 0, 0, 8, 8);
 
     Bind(r.bg, Action{Action::SelectMod, m.id});
-    Bind(r.check, Action{Action::EnableMod, m.id, !m.enabled});
-    Bind(r.trash, Action{Action::TrashMod, m.id});
+    if (r.check) Bind(r.check, Action{Action::EnableMod, m.id, !m.enabled});
+    if (r.trash) Bind(r.trash, Action{Action::TrashMod, m.id});
     Bind(r.view, Action{Action::ViewMod, m.id});
     r.selected = m.id == gSelected;
     r.armed = m.id == gArmed;

@@ -95,7 +95,7 @@ or on a rooted phone (Magisk / Zygisk module).*
 | папка | что там |
 |---|---|
 | `loader/` | загрузчик (`libarkmodloader.so`): моды, скрипты (`src/script/`), паки, C API (`include/`), AngelScript |
-| `mods/` | встроенные моды, примеры, шаблоны, документация для моддеров |
+| `mods/` | встроенные моды, примеры, шаблоны, документация для моддеров; `mods/shared/` — общий код мод-библиотек (UMG, текстуры, связь с загрузчиком) |
 | `installer/`, `magisk/` | установщик для Windows/MuMu и Magisk/Zygisk-модуль |
 | `tools/` | сборка релизов, `deploy.sh` (разработка на MuMu), `pak.py`, `uasset.py`, `make_icons.py` |
 | `tests/` | тесты разбора `mod.json` (запускаются в CI) |

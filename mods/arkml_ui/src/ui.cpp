@@ -42,20 +42,14 @@ std::vector<Toggle> gToggles;
 // ------------------------------------------------------------------ overlay (UMG widgets)
 // Overlay tree on the game viewport (rooted, shown again after every map load):
 //   gRoot CanvasPanel
-//     gGameBtn  "MODS" button, top centre, in game only (in the main menu a copy of EXIT does it)
-//     gMods     the MODS panel (list of mods + BACK / REFRESH / DUMP SDK); a mod's page is a Frame
 //     mod windows: one Frame each, built on first show
 //     gStyleBtn, gStyleText, gStyleScroll  hidden copies of the main menu's EXIT button, its label and the
 //                patch-notes scroll box: the overlay reuses their look
 // Only one frame is open at a time (the panel or one window).
-UObject *gRoot, *gGameBtn, *gStyleBtn, *gStyleText, *gStyleScroll;
+UObject *gRoot, *gStyleBtn, *gStyleText, *gStyleScroll;
 UObject* gShownWorld = nullptr;
 bool gUmgReady = false;
-int gGameBtnShown = -1;  // last visibility given to gGameBtn
 
-UObject* gMenuExit = nullptr;  // live main-menu EXIT button we copied
-UObject* gMenuMods = nullptr;  // our MODS copy of it
-std::vector<std::pair<UObject*, UObject*>> gMenuMirror;  // (copy, original): menu animations move the originals
 
 struct Action {
     enum Kind { Nothing, CloseWindow, Click, Flip, Step, External } kind = Nothing;
@@ -73,7 +67,7 @@ std::map<UObject*, Action> gActions;  // button -> what a tap on it does
 std::vector<Action> gPending;         // taps, applied on the next tick (never inside Slate's click)
 
 constexpr float kPanelWidth = 820, kListWidth = kPanelWidth - 2 * 24 - 12;  // minus border padding and scroll bar
-const float kOn[4] = {0.45f, 1.f, 0.45f, 1}, kOff[4] = {1.f, 0.45f, 0.45f, 1}, kLink[4] = {0.55f, 0.85f, 1.f, 1};
+const float kOn[4] = {0.45f, 1.f, 0.45f, 1}, kOff[4] = {1.f, 0.45f, 0.45f, 1};
 
 UObject* NewText(const char* text, int size) {
     UObject* t = umg::New(umg::Class("TextBlock"), gStyleText);

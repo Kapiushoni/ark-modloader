@@ -19,6 +19,7 @@ const std::map<std::string, std::string>& Russian() {
         {"BACK", "НАЗАД"},
         {"REFRESH", "ОБНОВИТЬ"},
         {"VIEW", "ИНФО"},
+        {"REQUIRED", "НУЖЕН"},
         {"by", "автор:"},
         {"no description", "нет описания"},
         {"Select a mod to view more information.", "Выберите мод, чтобы увидеть подробности."},
