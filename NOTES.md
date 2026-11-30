@@ -391,3 +391,24 @@
   ark::Hook("AShooterCharacter.ServerCheckDrinkingWater") and HookNative on the RPC and its
   _Implementation.
 - Probe mods moved from mods/ to research/.
+
+## Netplay (2026-11-30)
+- The client build has the server code: `open M_TheIsland?listen` from the main menu loads the
+  single-player save as a listen server (IsServer, not standalone, UDP 7777 bound).
+- MuMu (Hyper-V backend): bridge mode lists no adapters; NAT port forwards in the .nemu are rebuilt
+  from vm_config.json on every start. Hence tools/netplay: udptun (in the guest, TCP<->UDP, one UDP
+  socket per player) + netplay_relay.py (PC, UDP 7777 on all NICs <-> adb forward tcp:7778).
+  A second instance reaches the PC as 10.0.2.2.
+- Join refused with "Free Slots Full." (shown as the Primal Pass popup): ShooterGameSession has
+  MaxPlayers 8 and NumReservedSlotsConfig 10 -> set the reservation to 0.
+- Host crash when a remote player is in the world: UTargetingObject::UpdateHighlight ->
+  AShooterHUD::CanShowMultiUseUIFor with HUD null (remote PCs have none) -> HookNative returns false.
+- Loader crash in for_each_object (IsA on a half-built / dying object): iterate with
+  engine::LiveObject, which skips Async/AsyncLoading/Unreachable/PendingKill items.
+- Player id on the server: FUniqueNetIdString "a_<number>" (string at +24 of the id object).
+  A cloned MuMu instance has the same id as the original (not from android_id / IMEI / MAC):
+  the server takes the joiner for a second login of the host and "kicks" the host
+  (UPrimalPlayerData::MatchesPlayer -> FNetControlMessage<20>::Send to a null connection = crash;
+  netplay skips the send). Real players on other devices have their own id - not yet tested.
+- In a network session the host's single-player character is not matched (new id) - needs a new
+  survivor with a new name.

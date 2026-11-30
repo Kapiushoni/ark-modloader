@@ -253,7 +253,7 @@ CScriptArray* GetAllObjects(UObj* cls) {
     CScriptArray* out = CScriptArray::Create(ti);
     auto& arr = engine::Objects()->ObjObjects;
     for (int i = 0; i < arr.NumElements; ++i) {
-        UObj* o = arr.Objects[i].Object;
+        UObj* o = engine::LiveObject(arr.Objects[i]);
         if (!o || engine::IsCDO(o) || (cls && !engine::IsA(o, cls))) continue;
         out->InsertLast(&o);
     }
@@ -269,7 +269,9 @@ UObj* GetPlayerPawn() {
     UObj* pc = engine::LocalPlayerController();
     static int off = -2;
     if (off == -2 && pc) off = engine::PropertyOffset(reinterpret_cast<UObj*>(pc->ClassPrivate), "Pawn");
-    return pc && off > 0 ? ue4::At<UObj*>(pc, off) : nullptr;
+    UObj* pawn = pc && off > 0 ? ue4::At<UObj*>(pc, off) : nullptr;
+    // On a network client the pawn is destroyed and replaced on respawn: never hand out a dead one.
+    return pawn && engine::IsValid(pawn) ? pawn : nullptr;
 }
 bool ExecCommand(const std::string& cmd) { return engine::ExecCommand(cmd.c_str()); }
 std::string DumpSdk(const std::string& filter) {

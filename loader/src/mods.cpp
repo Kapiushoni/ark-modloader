@@ -380,7 +380,7 @@ ArkModAPI MakeApi() {
         auto& arr = engine::Objects()->ObjObjects;
         int visited = 0;
         for (int i = 0; i < arr.NumElements; ++i) {
-            UObject* o = arr.Objects[i].Object;
+            UObject* o = engine::LiveObject(arr.Objects[i]);
             if (!o || engine::IsCDO(o) || (cls && !engine::IsA(o, U(cls)))) continue;
             ++visited;
             if (!cb(C(o), user)) break;

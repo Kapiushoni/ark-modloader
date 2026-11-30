@@ -50,6 +50,8 @@ or on a rooted phone (Magisk / Zygisk module).*
 | Spawner | динозавры нужного уровня перед персонажем и ресурсы в инвентарь |
 | Teleport | три сохраняемые точки и «вверх на 1000», если застрял |
 | Rates | множители XP, приручения, сбора, урона, голода/жажды (на лету) |
+| Dirty Water | грязная вода отравляет (авторы: myxazaur, AmberModding) |
+| Netplay | игра с друзьями по IP: свой остров как сервер (экспериментально, см. ниже) |
 | Hello Menu, Script Example | примеры |
 
 Ещё примеры в репозитории (не ставятся по умолчанию): `mods/examples_as/` (рефлексия, хуки, спавн,
@@ -74,6 +76,20 @@ or on a rooted phone (Magisk / Zygisk module).*
 
 Обновление — так же поверх: моды и их настройки сохраняются.
 
+## Игра с друзьями (Netplay, экспериментально)
+Один игрок запускает свой остров как сервер, остальные подключаются по IP. Нужна общая сеть:
+одна Wi-Fi или виртуальная — [Radmin VPN](https://www.radmin-vpn.com/) (Windows) или ZeroTier
+(Windows и Android). У всех — ArkModLoader 1.1.3+ с модом Netplay.
+
+- **Хост на MuMu:** запустить `netplay_host.bat` из архива и не закрывать окно (пробрасывает UDP 7777
+  компьютера в эмулятор, делает копию сохранений в `/sdcard/ArkSaveBackups`), затем в игре
+  MODS → Netplay → HOST. Друзьям сообщить адрес, который покажет окно (в Radmin — `26.x.x.x`).
+- **Игроки:** `netplay_join.bat` → ввести адрес хоста, затем MODS → Netplay → JOIN. На телефоне —
+  `server = <адрес>` в `ArkMods/netplay/config.ini`.
+
+Известное: в сетевом режиме игра не узнаёт персонажа хоста из одиночной игры (нужен новый, с новым
+именем); у двух копий одного эмулятора одинаковый ID игрока — играть так нельзя.
+
 ## Свои моды
 Папка с модами: `Android/data/com.studiowildcard.wardrumstudios.ark/files/ArkMods/`
 
@@ -97,7 +113,7 @@ or on a rooted phone (Magisk / Zygisk module).*
 | `loader/` | загрузчик (`libarkmodloader.so`): моды, скрипты (`src/script/`), паки, C API (`include/`), AngelScript |
 | `mods/` | встроенные моды, примеры, шаблоны, документация для моддеров; `mods/shared/` — общий код мод-библиотек (UMG, текстуры, связь с загрузчиком) |
 | `installer/`, `magisk/` | установщик для Windows/MuMu и Magisk/Zygisk-модуль |
-| `tools/` | сборка релизов, `deploy.sh` (разработка на MuMu), `pak.py`, `uasset.py`, `make_icons.py` |
+| `tools/` | сборка релизов, `deploy.sh` (разработка на MuMu), `pak.py`, `uasset.py`, `make_icons.py`, `netplay/` (реле и туннель для Netplay) |
 | `tests/` | тесты разбора `mod.json` (запускаются в CI) |
 | `research/` | пробные моды времён исследования игры (не собираются) |
 | [NOTES.md](NOTES.md) | журнал разработки: смещения движка, находки, что проверено |

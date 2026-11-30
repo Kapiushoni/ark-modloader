@@ -8,6 +8,7 @@ work/
 
 # Build output and tooling
 loader/build/
+loader/build-sym/
 third_party/
 tools/.venv/
 tools/libdir.txt

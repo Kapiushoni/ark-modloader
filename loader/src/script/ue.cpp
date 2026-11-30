@@ -151,7 +151,7 @@ void ScanTypes() {
         it = gNameOf.erase(it);
     }
     for (int i = 0; i < arr.NumElements; ++i) {
-        UObj* o = arr.Objects[i].Object;
+        UObj* o = engine::LiveObject(arr.Objects[i]);
         if (!o || gNameOf.count(o) || engine::IsCDO(o)) continue;
         UObj* c = reinterpret_cast<UObj*>(o->ClassPrivate);
         if (!c) continue;

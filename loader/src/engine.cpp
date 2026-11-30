@@ -246,7 +246,7 @@ UObject* LocalPlayerController() {
     if (!pcClass || playerOff < 0) return nullptr;
     FFixedUObjectArray& arr = gObjects->ObjObjects;
     for (int i = 0; i < arr.NumElements; ++i) {
-        UObject* o = arr.Objects[i].Object;
+        UObject* o = engine::LiveObject(arr.Objects[i]);
         if (o && !IsCDO(o) && IsA(o, pcClass) && At<void*>(o, playerOff)) return o;
     }
     return nullptr;

@@ -39,6 +39,15 @@ bool IsFunction(UObject* field);
 UObject* LocalPlayerController();
 bool IsCDO(UObject* o);
 
+// Object i of GUObjectArray, or null when the slot is empty or the object must not be touched:
+// still being created on the async loading thread, or unreachable / pending kill (being destroyed).
+// Iterating the array with this instead of .Object avoids reading half-built or freed objects,
+// which happens a lot on a listen server (actors of players streaming in and out).
+inline UObject* LiveObject(const ue4::FUObjectItem& it) {
+    constexpr int32_t kSkip = (1 << 26) | (1 << 27) | (1 << 28) | (1 << 29);  // Async, AsyncLoading, Unreachable, PendingKill
+    return it.Object && !(it.Flags & kSkip) ? it.Object : nullptr;
+}
+
 UObject* FindField(UObject* strct, const char* name);   // walks supers
 int PropertyOffset(UObject* strct, const char* name);
 int ParamsSize(UObject* func);

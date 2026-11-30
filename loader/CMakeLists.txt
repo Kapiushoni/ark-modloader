@@ -4,6 +4,12 @@ project(arkmodloader C CXX ASM)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# -DARKML_STRIP=OFF keeps the symbols (same code and addresses), to read crash backtraces.
+option(ARKML_STRIP "Strip the built libraries" ON)
+if(ARKML_STRIP)
+    set(ARKML_STRIP_FLAG -s)
+endif()
+
 add_library(arkmodloader SHARED
     src/main.cpp src/json.cpp src/manifest.cpp src/pak.cpp src/elfsym.cpp src/sdk.cpp src/events.cpp src/i18n.cpp src/hook.cpp src/engine.cpp src/dispatch.cpp src/mods.cpp src/log.cpp src/ui_forward.cpp
     src/script/host.cpp src/script/ue.cpp src/script/api.cpp src/script/native_hook.cpp)
@@ -20,14 +26,14 @@ target_link_libraries(arkmodloader PRIVATE angelscript_static)
 target_include_directories(arkmodloader PRIVATE include src)
 target_compile_options(arkmodloader PRIVATE -fvisibility=hidden -O2 -Wall)
 target_link_libraries(arkmodloader PRIVATE log dl)
-target_link_options(arkmodloader PRIVATE -static-libstdc++ -Wl,--gc-sections -s)
+target_link_options(arkmodloader PRIVATE -static-libstdc++ -Wl,--gc-sections ${ARKML_STRIP_FLAG})
 
 # Example mods
 foreach(mod hello_menu cheat_menu perf)
     add_library(${mod} SHARED ../mods/${mod}/${mod}.cpp)
     target_include_directories(${mod} PRIVATE include)
     target_compile_options(${mod} PRIVATE -fvisibility=hidden -O2 -Wall)
-    target_link_options(${mod} PRIVATE -static-libstdc++ -s)
+    target_link_options(${mod} PRIVATE -static-libstdc++ ${ARKML_STRIP_FLAG})
     set_target_properties(${mod} PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/mods)
 endforeach()
 
@@ -38,7 +44,7 @@ add_library(arkml_ui SHARED ../mods/arkml_ui/src/main.cpp ../mods/arkml_ui/src/u
 target_include_directories(arkml_ui PRIVATE ../mods/arkml_ui/src ../mods/shared include src angelscript/include)
 target_compile_options(arkml_ui PRIVATE -fvisibility=hidden -O2 -Wall)
 target_link_libraries(arkml_ui PRIVATE log dl)
-target_link_options(arkml_ui PRIVATE -static-libstdc++ -Wl,--gc-sections -s)
+target_link_options(arkml_ui PRIVATE -static-libstdc++ -Wl,--gc-sections ${ARKML_STRIP_FLAG})
 set_target_properties(arkml_ui PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/mods)
 
 # The MODS screen (mods/arkml_modmenu, id "arkml.modmenu"), built on arkml.ui's service.
@@ -48,12 +54,12 @@ add_library(arkml_modmenu SHARED ../mods/arkml_modmenu/src/main.cpp ../mods/arkm
 target_include_directories(arkml_modmenu PRIVATE ../mods/arkml_modmenu/src ../mods/shared include src)
 target_compile_options(arkml_modmenu PRIVATE -fvisibility=hidden -O2 -Wall)
 target_link_libraries(arkml_modmenu PRIVATE log dl)
-target_link_options(arkml_modmenu PRIVATE -static-libstdc++ -Wl,--gc-sections -s)
+target_link_options(arkml_modmenu PRIVATE -static-libstdc++ -Wl,--gc-sections ${ARKML_STRIP_FLAG})
 set_target_properties(arkml_modmenu PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/mods)
 
 # Zygisk module of the Magisk package (phone): injects libarkmodloader.so into the game process.
 add_library(arkml_zygisk SHARED ../magisk/zygisk/module.cpp)
 target_compile_options(arkml_zygisk PRIVATE -fvisibility=hidden -fno-exceptions -fno-rtti -fno-threadsafe-statics -O2 -Wall)
 target_link_libraries(arkml_zygisk PRIVATE log)
-target_link_options(arkml_zygisk PRIVATE -static-libstdc++ -Wl,--gc-sections -s)
+target_link_options(arkml_zygisk PRIVATE -static-libstdc++ -Wl,--gc-sections ${ARKML_STRIP_FLAG})
 set_target_properties(arkml_zygisk PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/zygisk)

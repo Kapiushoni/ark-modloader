@@ -1,0 +1,14 @@
+{
+  "id": "netplay",
+  "name": "Netplay",
+  "version": "0.1.0",
+  "description": "Play together: host your island or join a friend by IP (LAN, Radmin VPN, ZeroTier). Experimental.",
+  "authors": [
+    "ArkModLoader"
+  ],
+  "loader": ">=1.1.3",
+  "dependencies": {
+    "arkml.ui": "^1.1"
+  },
+  "scripts": "main.as"
+}

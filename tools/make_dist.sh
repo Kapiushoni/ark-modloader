@@ -14,7 +14,9 @@ PY=""; for c in python3 python; do "$c" -c "import zipfile" 2>/dev/null && { PY=
 cp installer/patch_needed.py "$OUT/installer/"
 # PowerShell 5.1 needs a UTF-8 BOM to read Cyrillic; cmd wants CRLF in .bat files.
 printf '\xEF\xBB\xBF' > "$OUT/installer/install.ps1"; sed 's/$/\r/' installer/install.ps1 >> "$OUT/installer/install.ps1"
-for b in install uninstall; do sed 's/$/\r/' installer/$b.bat > "$OUT/$b.bat"; done
+mkdir -p "$OUT/installer/netplay"
+cp tools/netplay/netplay_relay.py tools/netplay/netplay_join.py tools/netplay/udptun-x86_64 tools/netplay/udptun-arm64 "$OUT/installer/netplay/"
+for b in install uninstall netplay_host netplay_join; do sed 's/$/\r/' installer/$b.bat > "$OUT/$b.bat"; done
 sed 's/$/\r/' installer/README.txt > "$OUT/README.txt"
 cp loader/angelscript/LICENSE "$OUT/files/ANGELSCRIPT_LICENSE.txt"
 echo "$VER" > "$OUT/VERSION"

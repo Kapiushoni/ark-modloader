@@ -6,7 +6,7 @@ export MSYS_NO_PATHCONV=1
 cd "$(dirname "$0")/.."
 
 ADB="/c/Program Files/Netease/MuMuPlayer/nx_main/adb.exe"
-S=127.0.0.1:16384
+S=${SERIAL:-127.0.0.1:16384}
 PKG=com.studiowildcard.wardrumstudios.ark
 "$ADB" connect $S >/dev/null
 LIBDIR=$("$ADB" -s $S shell "su -c 'dirname \$(pm path $PKG | head -1 | cut -d: -f2)'" | tr -d '\r')/lib/arm64

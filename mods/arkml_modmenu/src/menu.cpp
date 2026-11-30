@@ -649,7 +649,7 @@ UObject* FindMenuWidget(const char* cls, const char* name) {
     UObject* wanted = cls ? umg::Class(cls) : nullptr;  // nullptr: any class
     ue4::FFixedUObjectArray& arr = engine::Objects()->ObjObjects;
     for (int i = 0; i < arr.NumElements; ++i) {
-        UObject* o = arr.Objects[i].Object;
+        UObject* o = engine::LiveObject(arr.Objects[i]);
         if (!o || (wanted && reinterpret_cast<UObject*>(o->ClassPrivate) != wanted) || engine::Name(o) != name) continue;
         bool archetype = false;
         for (UObject* out = o->OuterPrivate; out && !archetype; out = out->OuterPrivate)

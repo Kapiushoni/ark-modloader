@@ -146,7 +146,7 @@ Result Dump(const std::string& dir, const std::string& filter) {
     const std::string want = Lower(filter);
     auto& arr = engine::Objects()->ObjObjects;
     for (int i = 0; i < arr.NumElements; ++i) {
-        UObject* o = arr.Objects[i].Object;
+        UObject* o = engine::LiveObject(arr.Objects[i]);
         if (!o) continue;
         int kind = engine::IsA(o, classClass) ? 0 : engine::IsA(o, structClass) ? 1 : engine::IsA(o, enumClass) ? 2 : -1;
         if (kind < 0) continue;
