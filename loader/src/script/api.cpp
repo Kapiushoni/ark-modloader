@@ -199,7 +199,18 @@ void PostTramp(ArkHookCtx* ctx) {
     RunHook(h, h->post, ctx, false);
 }
 
-int Hook(const std::string& path, asIScriptFunction* pre, asIScriptFunction* post) {
+// "AShooterCharacter.Fn" (script names) -> "ShooterCharacter.Fn" (engine names, what paths use).
+std::string EnginePath(const std::string& path) {
+    if (path.empty() || path[0] == '/') return path;
+    size_t dot = path.find('.');
+    if (dot == std::string::npos || dot < 2) return path;
+    std::string cls = path.substr(0, dot);
+    if ((cls[0] == 'A' || cls[0] == 'U') && IsUeType(cls)) return cls.substr(1) + path.substr(dot);
+    return path;
+}
+
+int Hook(const std::string& scriptPath, asIScriptFunction* pre, asIScriptFunction* post) {
+    std::string path = EnginePath(scriptPath);
     Script* s = Cur();
     if (!s) { if (pre) pre->Release(); if (post) post->Release(); return -1; }
     gHookRecs.push_back(std::make_unique<HookRec>(HookRec{s, Keep(s, pre), Keep(s, post)}));
