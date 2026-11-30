@@ -5,11 +5,10 @@ reach its UDP port. This script listens on UDP <port> on every network card of t
 VPN, ZeroTier, ...) and carries each player's datagrams over its own TCP connection through
 `adb forward` to udptun inside the emulator, which hands them to the game on UDP 7777.
 
-    python netplay_relay.py [--adb ADB] [--serial 127.0.0.1:16384] [--port 7777]
+    python netplay_relay.py [--adb ADB] [--serial SERIAL] [--port 7777]
 """
 import argparse
 import os
-import shutil
 import socket
 import struct
 import subprocess
@@ -17,18 +16,11 @@ import sys
 import threading
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from mumu import find_adb, find_device  # noqa: E402
+
 TUN_PORT = 7778
 DEVICE_TUN = "/data/local/tmp/arkml_udptun"
-
-
-def find_adb(given):
-    if given:
-        return given
-    for p in (r"C:\Program Files\Netease\MuMuPlayer\nx_main\adb.exe",
-              r"C:\Program Files\Netease\MuMuPlayer-12.0\shell\adb.exe"):
-        if os.path.exists(p):
-            return p
-    return shutil.which("adb") or sys.exit("adb not found: pass --adb")
 
 
 def adb(a, serial, *args, check=True):
@@ -36,7 +28,6 @@ def adb(a, serial, *args, check=True):
 
 
 def start_tunnel(a, serial):
-    subprocess.run([a, "connect", serial], capture_output=True)
     here = os.path.dirname(os.path.abspath(__file__))
     abi = adb(a, serial, "shell", "getprop ro.product.cpu.abi").stdout.strip()
     binary = os.path.join(here, "udptun-x86_64" if abi.startswith("x86") else "udptun-arm64")
@@ -88,10 +79,11 @@ class Client:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--adb")
-    ap.add_argument("--serial", default="127.0.0.1:16384")
+    ap.add_argument("--serial", help="adb serial of the emulator (found automatically)")
     ap.add_argument("--port", type=int, default=7777)
     args = ap.parse_args()
     a = find_adb(args.adb)
+    args.serial = find_device(a, args.serial)
     start_tunnel(a, args.serial)
 
     udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
