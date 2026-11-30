@@ -13,6 +13,7 @@ ArkMods/
     scripts/main.as        ← скрипт (точка входа)
     lib/arm64/libx.so      ← нативные библиотеки
     paks/x.pak             ← ассеты / блюпринты
+    icon.png               ← иконка для меню MODS (необязательно)
     config.ini             ← настройки мода (создаётся сам)
 ```
 
@@ -34,7 +35,8 @@ ArkMods/
 
   "native":  ["lib/arm64/libspawner_native.so"],
   "scripts": "scripts/main.as",
-  "paks":    ["paks/spawner.pak", { "file": "paks/big.pak", "order": 200 }]
+  "paks":    ["paks/spawner.pak", { "file": "paks/big.pak", "order": 200 }],
+  "icon":    "icon.png"
 }
 ```
 
@@ -52,6 +54,7 @@ ArkMods/
 | `load_after`, `load_before` | | Только порядок: если такие моды есть, этот грузится после / до них. |
 | `native` | | Список `.so` (arm64) — грузятся по порядку. См. `loader/include/arkmod.h`. |
 | `scripts` | | Точка входа скрипта (`.as`, AngelScript). |
+| `icon` | | Картинка для меню MODS (PNG, лучше 128×128). Без поля берётся `icon.png` из папки, если он есть, иначе плитка с первой буквой названия. |
 | `paks` | | `.pak` для монтирования: строка или `{ "file", "order", "mount" }`. `order` — приоритет (больше = перекрывает игру и моды с меньшим). |
 
 Пути — относительно папки мода, через `/`, без `..`.

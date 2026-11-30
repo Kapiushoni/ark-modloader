@@ -19,6 +19,9 @@ APrimalCharacter@ me = cast<APrimalCharacter>(ark::GetPlayerPawn());
 me.CharacterMovement.MaxWalkSpeed = 1200;
 me.K2_TeleportTo(me.K2_GetActorLocation() + FVector(0, 0, 1000), FRotator(0, 0, 0));
 ```
+Подсказки в редакторе: нажми DUMP SDK и скопируй `ArkMods/sdk/as.predefined` в папку мода —
+VS Code с расширением «AngelScript Language Server» начнёт подсказывать типы, поля и функции игры.
+
 Справка: [README.md](README.md). Примеры побольше: `spawner/`, `teleport/`, `rates/`, `example/`,
 `examples_as/`, `turbo_dodo/` (свой блюпринт в паке).
 

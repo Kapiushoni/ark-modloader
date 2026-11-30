@@ -372,3 +372,22 @@
 - mods/turbo_dodo = pak + script + manifest; its pak is built from the user's own game files by
   tools/make_turbo_dodo.py (game assets are never committed; *.pak ignored). Removing the mod
   unmounts the pak and deletes its copy in files/arkml_paks.
+
+## 1.0.1 / 1.1.0 (2026-11-29 .. 30)
+- as.predefined: generated from reflection over all known types (no registration) + the script
+  engine's registered API. Crash found: the type-name cache kept classes the game had unloaded
+  (blueprints of a previous map) -> ScanTypes now drops invalid entries.
+- arkml.modmenu split from arkml.ui (service v2: overlay, style, on_click, items, open_settings,
+  set_modal, any_window_open). The menu mod has no inline hooks, so it reloads live; on unload it
+  must give the main menu's ButtonPanel its height back (AddMenuEntry scales it by n/(n-1)) — first
+  try forgot it, the buttons shifted and a tap landed on EXIT (System.exit(0), not a crash).
+  Click handlers are owned by the menu library's base address so the UI drops them on unload.
+- ark::HookNative: permanent inline hook per function -> stub from a pool of 32 (template naked
+  functions) that saves x0-x8 / d0-d7 into a 176-byte block and calls the dispatcher; CallWithRegs
+  re-enters the original with those registers. Verified: 6083 APrimalCharacter::IsAlive calls in
+  3 s, GetMaxHealth result replaced (999 seen by a #pragma native call), mod removed fine.
+- ark::Hook paths use engine names (ShooterCharacter, not AShooterCharacter): the script name is now
+  mapped. Verified in game: drinking water (tap on the water surface, not the hand button) fires
+  ark::Hook("AShooterCharacter.ServerCheckDrinkingWater") and HookNative on the RPC and its
+  _Implementation.
+- Probe mods moved from mods/ to research/.
