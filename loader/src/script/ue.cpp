@@ -494,7 +494,27 @@ void FloatsToString(asIScriptGeneric* g) {
     new (g->GetAddressOfReturnLocation()) std::string(buf);
 }
 
+// FColor is stored B, G, R, A (one byte each).
+void ColorCtorRGBA(asIScriptGeneric* g) {
+    auto* p = static_cast<uint8_t*>(g->GetObject());
+    p[2] = g->GetArgByte(0);
+    p[1] = g->GetArgByte(1);
+    p[0] = g->GetArgByte(2);
+    p[3] = g->GetArgByte(3);
+}
+void ColorCtorPacked(asIScriptGeneric* g) {  // 0xAARRGGBB, as FColor(uint32) in the engine
+    const uint32_t v = g->GetArgDWord(0);
+    std::memcpy(g->GetObject(), &v, 4);       // little endian: B, G, R, A
+}
+
 void AddMathHelpers(UeType* ty) {
+    if (ty->name == "FColor") {
+        Reg(E->RegisterObjectBehaviour("FColor", asBEHAVE_CONSTRUCT, "void f(uint8 r, uint8 g, uint8 b, uint8 a = 255)",
+                                       asFUNCTION(ColorCtorRGBA), asCALL_GENERIC), "ctor", "FColor", "rgba");
+        Reg(E->RegisterObjectBehaviour("FColor", asBEHAVE_CONSTRUCT, "void f(uint argb)",
+                                       asFUNCTION(ColorCtorPacked), asCALL_GENERIC), "ctor", "FColor", "argb");
+        return;
+    }
     struct M { const char* type; int n; const char* ctor; };
     static const M kMath[] = {{"FVector", 3, "float, float, float"}, {"FRotator", 3, "float, float, float"},
                               {"FVector2D", 2, "float, float"}, {"FLinearColor", 4, "float, float, float, float"},

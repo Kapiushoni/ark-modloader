@@ -75,7 +75,7 @@ string s = cast<AShooterPlayerController>(ark::GetPlayerController()).GetTimeOfD
 - **Приведение**: к предку — неявно; к наследнику — `cast<APrimalDinoCharacter>(actor)` (null, если не он).
 - **Структуры** (`FVector`, `FTransform`, ...) — значения с правильным копированием движка.
   `FVector`, `FRotator`, `FVector2D`, `FLinearColor` дополнительно: конструктор из чисел,
-  `+ - * /`, `Size()`, `ToString()`.
+  `+ - * /`, `Size()`, `ToString()`. `FColor(r, g, b, a = 255)` (байты 0–255) и `FColor(0xAARRGGBB)`.
 - **Строки**: `FString`, `FName`, `FText` — типы игры; неявно превращаются в `string` и обратно.
 - Типы и члены регистрируются **по требованию**: загрузчик смотрит, какие имена встречаются в
   файлах мода. Поэтому имя поля в строке (`"MaxWalkSpeed"`) его не зарегистрирует — для полей по
