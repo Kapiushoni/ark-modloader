@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 add_library(arkmodloader SHARED
     src/main.cpp src/json.cpp src/manifest.cpp src/pak.cpp src/elfsym.cpp src/sdk.cpp src/events.cpp src/i18n.cpp src/hook.cpp src/engine.cpp src/dispatch.cpp src/mods.cpp src/log.cpp src/ui_forward.cpp
-    src/script/host.cpp src/script/ue.cpp src/script/api.cpp)
+    src/script/host.cpp src/script/ue.cpp src/script/api.cpp src/script/native_hook.cpp)
 
 # AngelScript 2.39.0 (vendored, zlib license; one documented change, see angelscript/VERSION.txt).
 file(GLOB AS_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/angelscript/source/*.cpp)

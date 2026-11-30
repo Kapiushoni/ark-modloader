@@ -65,6 +65,10 @@ void RegisterApi(asIScriptEngine* e);
 void RunTimers(Script* s);
 void DropScript(Script* s);   // registrations owned by s (hooks, events, ...)
 
+// native_hook.cpp: ark::HookNative (inline hooks on engine functions for scripts).
+void RegisterNativeHooks(asIScriptEngine* e);
+void DropNativeHooks(Script* s);
+
 // ue.cpp: game types from reflection, registered on demand.
 void RegisterUeCore(asIScriptEngine* e);
 // Registers the game types and members named by `tokens` (identifiers used by a script).

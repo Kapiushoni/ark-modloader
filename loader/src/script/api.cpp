@@ -316,6 +316,7 @@ void DropScript(Script* s) {
     dispatch::RemoveOwner(s);
     events::RemoveOwner(s);
     ui::RemoveOwner(s);  // the UI mod releases the script functions it holds
+    DropNativeHooks(s);
     // HookRec / NewObjRec records stay allocated (tiny); their script is dead so they do nothing.
 }
 
@@ -373,6 +374,7 @@ void RegisterApi(asIScriptEngine* e) {
     R(e->RegisterGlobalFunction("bool ExecCommand(const string &in)", asFUNCTION(ExecCommand), asCALL_CDECL), "Exec");
     R(e->RegisterGlobalFunction("string DumpSdk(const string &in = \"\")", asFUNCTION(DumpSdk), asCALL_CDECL), "DumpSdk");
     R(e->RegisterGlobalFunction("uint64 FieldAddress(UObject@, const string &in)", asFUNCTION(FieldAddress), asCALL_CDECL), "FieldAddress");
+    RegisterNativeHooks(e);
     R(e->SetDefaultNamespace("mem"), "namespace mem");
     R(e->RegisterGlobalFunction("int8 ReadI8(uint64)", asFUNCTION(Read<int8_t>), asCALL_CDECL), "r");
     R(e->RegisterGlobalFunction("uint8 ReadU8(uint64)", asFUNCTION(Read<uint8_t>), asCALL_CDECL), "r");

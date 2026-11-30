@@ -113,6 +113,20 @@ string s = cast<AShooterPlayerController>(ark::GetPlayerController()).GetTimeOfD
 | `ark::ExecCommand(cmd)`, `ark::DumpSdk(filter = "")` | |
 | `ark::FieldAddress(obj, "Field")` | адрес поля по имени (0 — нет такого) |
 
+`ark::HookNative(symbol, fn)` — хук на **любую экспортированную C++-функцию движка**, не только UFunction:
+```cpp
+ark::HookNative("_ZNK16APrimalCharacter12GetMaxHealthEv", function(ark::NativeCall@ c) {
+    c.CallOriginal();                       // без этого оригинал вызовется после обработчика
+    c.SetFloatReturn(c.FloatReturn * 2);    // подменить результат
+});
+```
+`ark::NativeCall`: `Arg(i)` / `SetArg(i, v)` — целые и указатели (x0..x7, у методов `Arg(0)` = `this`),
+`Object(i)` — аргумент как объект, `FloatArg(i)` / `SetFloatArg`, `DoubleArg(i)` — вещественные (s0..s7),
+`CallOriginal()`, `Return` / `SetReturn`, `FloatReturn` / `SetFloatReturn`. Не вызвал оригинал и не задал
+результат — оригинал выполнится сам. Ограничения: аргументы только в регистрах (до 8 целых и 8 вещественных),
+до 32 разных функций на игру; вызовы не из игрового потока идут в оригинал без скрипта. При выгрузке мода
+его обработчики снимаются, мод перезагружается на ходу. Пример: `examples_as/native_hooks`.
+
 `ark::Params` в хуках: `GetFloat/SetFloat`, `GetInt/SetInt`, `GetBool/SetBool`, `GetObject/SetObject`,
 `GetString`, `Address(name)`, `Function`.
 
