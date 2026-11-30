@@ -41,6 +41,16 @@ target_link_libraries(arkml_ui PRIVATE log dl)
 target_link_options(arkml_ui PRIVATE -static-libstdc++ -Wl,--gc-sections -s)
 set_target_properties(arkml_ui PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/mods)
 
+# The MODS screen (mods/arkml_modmenu, id "arkml.modmenu"), built on arkml.ui's service.
+add_library(arkml_modmenu SHARED ../mods/arkml_modmenu/src/main.cpp ../mods/arkml_modmenu/src/menu.cpp
+    ../mods/arkml_ui/src/umg.cpp ../mods/arkml_ui/src/texture.cpp ../mods/arkml_ui/src/shim.cpp
+    src/engine.cpp src/elfsym.cpp src/i18n.cpp)
+target_include_directories(arkml_modmenu PRIVATE ../mods/arkml_modmenu/src ../mods/arkml_ui/src include src)
+target_compile_options(arkml_modmenu PRIVATE -fvisibility=hidden -O2 -Wall)
+target_link_libraries(arkml_modmenu PRIVATE log dl)
+target_link_options(arkml_modmenu PRIVATE -static-libstdc++ -Wl,--gc-sections -s)
+set_target_properties(arkml_modmenu PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/mods)
+
 # Zygisk module of the Magisk package (phone): injects libarkmodloader.so into the game process.
 add_library(arkml_zygisk SHARED ../magisk/zygisk/module.cpp)
 target_compile_options(arkml_zygisk PRIVATE -fvisibility=hidden -fno-exceptions -fno-rtti -fno-threadsafe-statics -O2 -Wall)

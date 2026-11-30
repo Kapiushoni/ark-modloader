@@ -1,4 +1,5 @@
-// arkml.ui: the in-game MODS panel, mod windows, SETTINGS and HUD drawing, as a mod.
+// arkml.ui: the UI library as a mod: mod windows, panel toggles, SETTINGS, HUD drawing and touches.
+// The MODS screen itself is another mod (arkml.modmenu) built on this one.
 // Provides the "arkml.ui" service (the loader forwards the ui_* entries of ArkModAPI to it) and
 // the UI:: namespace for scripts.
 #include <arkmod.h>
@@ -20,7 +21,8 @@ int WindowVisible(int w) { return ui::WindowVisible(w) ? 1 : 0; }
 
 const ArkUiService kService = {
     ARKML_UI_SERVICE_VERSION, ui::AddToggle, ui::AddDraw, ui::AddTouch, RemoveOwner, ui::DrawRect, ui::DrawText,
-    ui::NewWindow, ui::AddLabel, ui::AddButton, ui::AddCheck, ui::AddNumber, ui::SetText, ui::ShowWindow, WindowVisible};
+    ui::NewWindow, ui::AddLabel, ui::AddButton, ui::AddCheck, ui::AddNumber, ui::SetText, ui::ShowWindow, WindowVisible,
+    ui::Overlay, ui::Style, ui::OnClick, ui::Items, ui::OpenSettings, ui::SetModal, ui::AnyWindowOpen};
 
 }  // namespace
 

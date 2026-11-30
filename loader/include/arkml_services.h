@@ -83,7 +83,16 @@ typedef struct ArkLoaderService {
 } ArkLoaderService;
 
 /* ------------------------------------------------------------------ "arkml.ui" */
-#define ARKML_UI_SERVICE_VERSION 1
+#define ARKML_UI_SERVICE_VERSION 2
+
+/* v2: a toggle or a listed window of a mod (for menu mods). */
+typedef struct ArkUiItem {
+    int kind;                 /* 0 toggle, 1 window */
+    const char* label;        /* toggle label / window title (valid until the next items() call) */
+    int* value;               /* toggle value */
+    int window;               /* window id */
+    const void* owner;
+} ArkUiItem;
 
 typedef struct ArkUiService {
     uint32_t version;
@@ -104,6 +113,16 @@ typedef struct ArkUiService {
     void (*set_text)(int id, const char* text);
     void (*show_window)(int window, int mode);   /* 1 show, 0 hide, -1 toggle */
     int  (*window_visible)(int window);
+    /* ---- v2: what a menu mod (arkml.modmenu) builds on. Game thread. */
+    void* (*overlay)(void);       /* UMG CanvasPanel above the game; a new one after the look of the
+                                     game was taken from the main menu: rebuild when it changes */
+    void* (*style)(int which);    /* hidden widgets with the game's look to copy: 0 button, 1 text,
+                                     2 scroll box (NULL until the main menu was seen) */
+    void (*on_click)(void* button, ArkUiFn fn, void* user, const void* owner);  /* fn NULL: unbind */
+    int  (*items)(const void* const* owners, int count, ArkUiItem* out, int max);
+    void (*open_settings)(const void* owner, const char* title);
+    void (*set_modal)(int open);  /* a menu screen is open: mod windows close, mod touches wait */
+    int  (*any_window_open)(void);
 } ArkUiService;
 
 #ifdef __cplusplus

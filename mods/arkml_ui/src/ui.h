@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "arkmod.h"
+#include "arkml_services.h"
 
 namespace ui {
 
@@ -31,6 +32,15 @@ bool WindowVisible(int window);
 // Valid only inside draw callbacks (HUD canvas is set up there).
 void DrawRect(float x, float y, float w, float h, float r, float g, float b, float a);
 void DrawText(const char* ascii, float x, float y, float scale, float r, float g, float b);
+
+// For menu mods (service v2, see arkml_services.h).
+void* Overlay();
+void* Style(int which);
+void OnClick(void* button, ArkUiFn fn, void* user, const void* owner);
+int Items(const void* const* owners, int count, ArkUiItem* out, int max);
+void OpenSettings(const void* owner, const char* title);
+void SetModal(int open);
+int AnyWindowOpen();
 
 // What the panel shows for one mod (provided by the mods module).
 struct ModRow {

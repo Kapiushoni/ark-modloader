@@ -1,0 +1,16 @@
+{
+  "id": "arkml.modmenu",
+  "name": "Mod Menu",
+  "version": "1.0.0",
+  "description": "The MODS screen: enable, remove and view mods; MODS entry in the main menu and in game.",
+  "authors": [
+    "ArkModLoader"
+  ],
+  "loader": ">=1.0",
+  "dependencies": {
+    "arkml.ui": "^1.1"
+  },
+  "native": [
+    "lib/arm64/libarkml_modmenu.so"
+  ]
+}
