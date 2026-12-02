@@ -412,3 +412,31 @@
   netplay skips the send). Real players on other devices have their own id - not yet tested.
 - In a network session the host's single-player character is not matched (new id) - needs a new
   survivor with a new name.
+- Tether ("friends get teleported to me"): AShooterGameMode::ListenServerClampPlayerLocations moves
+  any player further than 30590 * GListenServerTetherDistanceMultiplier (about 306 m) from the host,
+  or in a different set of TileStreamingVolumes (The Island has 28). The game state's
+  ListenServerTetherDistanceMultiplier (0x850) is copied into the global every tick - write both.
+  Netplay 0.2.0: leash_distance_m sets the multiplier, 0 skips the function (SetReturn).
+- Map streaming on the listen server: UWorld::Tick -> UWorldComposition::UpdateStreamingState()
+  takes the FIRST local player's view location only and calls UpdateStreamingState(const FVector*,
+  int Num); GetDistanceVisibleLevels loops over all Num locations (union of TileStreamingVolumes and
+  distance tiles). The Island: 319 streaming levels, ~48 loaded around one player. Outside them the
+  server has only a coarse proxy terrain (line traces: up to ~4 m off, no rocks / caves / meshes).
+  Netplay hooks UpdateStreamingState(ptr, n): copies the n locations + remote pawns' locations into a
+  FMemory::Malloc'd FVector[16] and passes that (a fake far point: +15 levels, detailed terrain).
+- The clamp's tile test: host's tile volumes (EncompassesPoint of every ATileStreamingVolume) vs the
+  player's; none shared -> teleport regardless of distance. Netplay sets a flag around the original
+  clamp and returns true from AVolume::EncompassesPoint for tile volumes inside it -> only the
+  distance test remains. EncompassesPoint: ~1700 calls/s on the host, almost all from the clamp.
+  Verified on the host alone (no remote player to pull back yet).
+- "New survivor after death / restart": on mobile HandleStartingNewPlayer is empty and
+  DoServerCheckUnfreeze only calls ClientShowSpawnUI when GameState.bAllowSpawnPointSelection, so
+  PlayerData is never loaded from <uid>.arkprofile and the spawn UI offers only a new survivor.
+  Fix: hook DoServerCheckUnfreeze_Implementation; if the PC has no pawn and no MyPlayerData, call
+  GetPlayerDataFor(pc, created, bForce=false, cfg, bAutoCreate=false, bDontSave=true) (loads the
+  profile through vtable+0xbf0 LoadPlayerData) and, if found, StartNewShooterPlayer(pc, false, true,
+  cfg) -> HandleNewPlayer possesses the saved body or shows the respawn screen. Verified as host
+  (restart alive, restart after death); remote clients not yet tested.
+- Server settings: ShooterGameMode / ShooterGameState float and bool fields (DayCycleSpeedScale,
+  DinoDamageMultiplier, ...); netplay writes them each second while hosting, remembers the game's
+  values and restores them on reset / unload.

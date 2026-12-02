@@ -24,7 +24,7 @@
 
 namespace {
 
-constexpr const char* kVersion = "1.1.3";
+constexpr const char* kVersion = "1.1.4";
 
 std::string PackageName() {
     char buf[256] = {};
