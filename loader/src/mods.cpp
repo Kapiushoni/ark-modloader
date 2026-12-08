@@ -18,13 +18,13 @@
 #include <mutex>
 #include <set>
 
+#include "crash.h"
 #include "dispatch.h"
 #include "events.h"
 #include "engine.h"
 #include "hook.h"
 #include "log.h"
 #include "arkml_services.h"
-#include "i18n.h"
 #include "manifest.h"
 #include "pak.h"
 #include "sdk.h"
@@ -34,6 +34,9 @@
 
 namespace mods {
 namespace {
+
+// config.ini keys the SETTINGS page shows: not "toggle.*" (menu toggles) or "state.*" (a mod's own state).
+bool UserSetting(const std::string& k) { return k.compare(0, 7, "toggle.") != 0 && k.compare(0, 6, "state.") != 0; }
 
 using engine::UObject;
 
@@ -126,6 +129,7 @@ struct Mod {
     bool loaded = false;
     bool restartNeeded = false;    // a change could not be applied live (inline hooks)
     std::string note;              // shown in the MODS panel
+    std::string crashNote;         // switched off because it crashed the game last time
     int generation = 0;
     std::vector<Part> parts;
     Config cfg;
@@ -174,7 +178,8 @@ bool EndsWith(const std::string& s, const char* suf) {
 
 // ------------------------------------------------------------------ folder fingerprint
 // Hash of (relative path, size, mtime) of every file in the folder. Settings (*.ini) and logs
-// are left out: mods read and write them while running, which must not trigger a reload.
+// are left out: mods read and write them while running, which must not trigger a reload. So is
+// the top-level lang/ folder: the i18n mod reads translations itself and applies them live.
 void Fnv(uint64_t& h, const void* data, size_t n) {
     auto p = static_cast<const uint8_t*>(data);
     for (size_t i = 0; i < n; ++i) h = (h ^ p[i]) * 0x100000001b3ull;
@@ -193,7 +198,11 @@ void Walk(const std::string& dir, const std::string& rel, int depth, uint64_t& h
         std::string full = dir + "/" + n, r = rel.empty() ? n : rel + "/" + n;
         struct stat st{};
         if (stat(full.c_str(), &st) != 0) continue;
-        if (S_ISDIR(st.st_mode)) { Walk(full, r, depth + 1, h, files); continue; }
+        if (S_ISDIR(st.st_mode)) {
+            if (rel.empty() && n == "lang") continue;
+            Walk(full, r, depth + 1, h, files);
+            continue;
+        }
         if (EndsWith(n, ".ini") || EndsWith(n, ".log")) continue;
         ++files;
         Fnv(h, r.data(), r.size() + 1);
@@ -520,6 +529,7 @@ bool LoadNative(Mod& m, const std::string& rel, std::string* err) {
     void* any = init ? reinterpret_cast<void*>(init) : dlsym(h, "ArkMod_Name");
     // A library without ArkMod_Init is a plain helper (loaded for other libraries of the mod).
     p.owner = any && dladdr(any, &info) ? info.dli_fbase : h;
+    if (info.dli_fbase) crash::RegisterModule(m.id.c_str(), dst.c_str(), info.dli_fbase);
     p.group = m.id + "/" + rel;
     m.parts.push_back(p);  // before Init, so config/toggle calls made from Init resolve to this mod
     if (!init) {
@@ -643,7 +653,11 @@ Plan Resolve() {
         Mod* m = up.get();
         if (!m->present) continue;
         if (!m->manifestOk) { plan.blocked[m] = "bad mod.json - see loader.log"; continue; }
-        if (!m->enabled) { plan.blocked[m] = ""; continue; }
+        if (crash::SafeMode() && m->id.compare(0, 6, "arkml.") != 0) {
+            plan.blocked[m] = "safe mode (2 crashes at start) - restart to retry";
+            continue;
+        }
+        if (!m->enabled) { plan.blocked[m] = m->crashNote; continue; }
         if (byId.count(m->id)) { plan.blocked[m] = "duplicate id (also in " + byId[m->id]->folder + "/)"; continue; }
         if (!m->man.loader.empty() && !manifest::Satisfies(gLoaderVersion, m->man.loader)) {
             plan.blocked[m] = "needs loader " + m->man.loader;
@@ -807,7 +821,7 @@ void Sync() {
             if (m->note != b->second && !b->second.empty())
                 LOG("'%s' (%s/) not loaded: %s", m->id.c_str(), m->folder.c_str(), b->second.c_str());
             m->note = b->second;
-        } else if (m->loaded) m->note.clear();
+        } else if (m->loaded) m->note = m->crashNote;  // a warning, or nothing
     }
     // Pak copies are kept only for mods that have them mounted.
     std::set<std::string> paks;
@@ -925,6 +939,17 @@ void Scan() {
                 auto it = enabledIni.find(key);
                 if (it != enabledIni.end()) { m->enabled = it->second != "0"; break; }
             }
+            // It crashed the game last time: a warning in the MODS menu, the player decides. Only a
+            // mod that crashed the game at start twice in a row is switched off (else the game never
+            // gets to the menu). System mods (arkml.*) stay: without them there is no menu at all.
+            if (m->id == crash::BlamedMod() && m->enabled) {
+                bool off = crash::BlamedAtStartTwice() && m->id.compare(0, 6, "arkml.") != 0;
+                if (off) m->enabled = false;
+                m->crashNote = off ? "turned off: crashed the game at start twice"
+                                   : "crashed the game last time (ArkMods/crashes)";
+                LOGE("'%s' crashed the game last time (%s)%s", m->id.c_str(), crash::LastReport().c_str(),
+                     off ? ", at start twice in a row: turned off" : "");
+            }
         }
         LOG("found %s %s (%s/)%s", m->id.c_str(), man.version.c_str(), folder.c_str(), m->enabled ? "" : " [disabled]");
     }
@@ -945,6 +970,7 @@ void SetEnabled(const std::string& id, bool enabled) {
         if (m->id == id) {
             found = true;
             m->enabled = enabled;
+            m->crashNote.clear();  // the player has seen the warning and decided
             if (enabled) m->restartNeeded = false;
         }
     if (!found) return;
@@ -980,7 +1006,7 @@ int SvcMods(ArkModInfo* out, int max) {
         bool settings = false;
         if (m->loaded) {
             Refresh(m->cfg);
-            for (const std::string& k : m->cfg.order) settings |= k.compare(0, 7, "toggle.") != 0;
+            for (const std::string& k : m->cfg.order) settings |= UserSetting(k);
         }
         ModSnapshot snap{m->id, m->name, m->man.version, note, m->man.description, "", m->dir, ""};
         for (const std::string& a : m->man.authors) snap.authors += (snap.authors.empty() ? "" : ", ") + a;
@@ -1025,7 +1051,7 @@ int SvcSettings(const void* owner, ArkSettingInfo* out, int max) {
     Refresh(m->cfg);
     std::vector<ArkSettingInfo> rows;
     for (const std::string& k : m->cfg.order) {
-        if (k.compare(0, 7, "toggle.") == 0) continue;
+        if (!UserSetting(k)) continue;
         gSettingsSnap.push_back({k, m->cfg.kv[k]});
         auto r = m->ranges.find(k);
         ArkSettingInfo si{nullptr, nullptr, r != m->ranges.end(), 0, 0, 0};
@@ -1067,7 +1093,11 @@ int SvcDumpSdk(const char* filter) {
     if (r.ok) script::WritePredefined(gModsDir + "/sdk");
     return r.ok;
 }
-const char* SvcLang() { return i18n::Lang().c_str(); }
+// Language of mod texts: owned by the "arkml.i18n" mod (English without it).
+const char* SvcLang() {
+    auto* s = static_cast<const ArkI18nService*>(Service("arkml.i18n"));
+    return s && s->version >= 1 ? s->lang() : "en";
+}
 void SvcRescan() { Scan(); }
 int SvcRemoveMod(const char* id) {
     std::lock_guard<std::recursive_mutex> l(gMu);

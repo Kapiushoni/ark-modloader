@@ -2,6 +2,8 @@
 // call their BlueprintCallable setters through reflection, and put a widget tree on the viewport.
 // Everything here must run on the game thread.
 #pragma once
+#include <initializer_list>
+#include <string>
 #include <cstdint>
 
 #include "ue4.h"
@@ -60,6 +62,26 @@ void Mirror(UObject* dst, UObject* src);
 bool Call1(UObject* obj, const char* fn, const void* arg, size_t size);
 template <typename T>
 bool Call1(UObject* obj, const char* fn, const T& arg) { return Call1(obj, fn, &arg, sizeof arg); }
+
+// Any UFunction: arguments in parameter order (return value excluded); `ret` receives ReturnValue.
+struct Arg { const void* data; size_t size; };
+template <typename T>
+Arg A(const T& v) { return Arg{&v, sizeof v}; }
+bool CallN(UObject* obj, const char* fn, std::initializer_list<Arg> args, void* ret = nullptr, size_t retSize = 0);
+float GetFloat(UObject* obj, const char* fn);        // float Getter() const
+std::string GetText(UObject* obj, const char* fn);   // FText Getter() const -> UTF-8
+void SetTextProp(UObject* obj, const char* fn, const char* utf8);  // void Setter(FText)
+
+// Writes a plain property by name (bool / float / int / color...), or a field of struct properties
+// by a dotted path ("WidgetStyle.NormalThumbImage.ImageSize"). Before the widget is first shown.
+bool SetProp(UObject* obj, const char* prop, const void* data, size_t size);
+template <typename T>
+bool SetProp(UObject* obj, const char* prop, const T& v) { return SetProp(obj, prop, &v, sizeof v); }
+
+// Font of `src` (a TextBlock) at `size` into the FSlateFontInfo property `prop` of `dst`, or into
+// the field "Font" of its struct property `prop` ("WidgetStyle"). Only the font object, typeface
+// and size are copied. Before the widget is first shown.
+void CopyFont(UObject* dst, const char* prop, UObject* src, int size, bool inStyle = false);
 
 // Viewport: add (again) / remove a widget tree drawn above the game and its menus.
 bool ShowOnViewport(UObject* widget, int zOrder);

@@ -1,0 +1,26 @@
+# example — русский. Строка: английский текст = перевод.
+# Название и описание в меню МОДЫ
+Script Example = Пример скрипта
+Example script: panel toggles, a window, HUD text, fields and functions of the game. = Пример скрипта: переключатели, окно, текст на HUD, поля и функции игры.
+UI Gallery = Галерея UI
+Controls above the first tab are shown on every tab. = Элементы над первой вкладкой видны на всех вкладках.
+BASIC = ОСНОВНОЕ
+MORE = ЕЩЁ
+Buttons in a row = Кнопки в ряд
+Values = Значения
+A CHECK = ФЛАЖОК
+A NUMBER = ЧИСЛО
+A CHOICE = ВЫБОР
+A SLIDER = ПОЛЗУНОК
+Easy = Легко
+Normal = Нормально
+Hard = Сложно
+NAME = ИМЯ
+PROGRESS = ПРОГРЕСС
+SHOW / HIDE = ПОКАЗАТЬ / СКРЫТЬ
+RED / WHITE = КРАСНЫЙ / БЕЛЫЙ
+Now you see me = Сейчас меня видно
+SIDE PANEL = БОКОВАЯ ПАНЕЛЬ
+Side panel = Боковая панель
+Floating = Плавающее окно
+CLOSE = ЗАКРЫТЬ

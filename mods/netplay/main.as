@@ -25,13 +25,13 @@
 #pragma native "UPrimalPlayerData@ AShooterGameMode::GetPlayerDataFor(AShooterPlayerController@, bool &out, bool, const FPrimalPlayerCharacterConfigStruct &in, bool, bool)" "_ZN16AShooterGameMode16GetPlayerDataForEP24AShooterPlayerControllerRbbRK34FPrimalPlayerCharacterConfigStructbb"
 #pragma native "uint64 FMemory_Malloc(uint64, uint)" "_ZN7FMemory6MallocEyj"
 #pragma native "void FMemory_Free(uint64)" "_ZN7FMemory4FreeEPv"
+#pragma native "void AShooterGameMode::SaveWorld(bool, bool)" "_ZN16AShooterGameMode9SaveWorldEbb"
+#pragma native "void FViewport_SetGameRenderingEnabled(bool, int)" "_ZN9FViewport23SetGameRenderingEnabledEbi"
 #pragma native "void AShooterGameMode::StartNewShooterPlayer(APlayerController@, bool, bool, const FPrimalPlayerCharacterConfigStruct &in)" "_ZN16AShooterGameMode21StartNewShooterPlayerEP17APlayerControllerbbRK34FPrimalPlayerCharacterConfigStruct"
 
-const bool RU = ark::Lang() == "ru";
-string T(const string &in en, const string &in ru) { return RU ? ru : en; }
 
 UI::Window win("Netplay");
-UI::Window serverWin(T("Server settings", "Настройки сервера"));
+UI::Window serverWin(ark::Tr("Server settings"));
 UI::Control status;
 UI::Control serverLabel;
 string map = ark::Config("map", "M_TheIsland");
@@ -41,19 +41,19 @@ string Server() { return ark::Config("server", ""); }
 
 void ShowServer() {
     string s = Server();
-    serverLabel.Text = T("Server: ", "Сервер: ") + (s == "" ? T("not set (netplay_join.bat or config.ini)", "не задан (netplay_join.bat или config.ini)") : s);
+    serverLabel.Text = ark::Tr("Server: ") + (s == "" ? ark::Tr("not set (netplay_join.bat or config.ini)") : s);
 }
 
 void Host() {
-    status.Text = T("Starting the server...", "Запуск сервера...");
+    status.Text = ark::Tr("Starting the server...");
     print("netplay: hosting " + map);
     ark::ExecCommand("open " + map + "?listen");
 }
 
 void Join() {
     string s = Server();
-    if (s == "") { status.Text = T("Set the server address first.", "Сначала задайте адрес сервера."); return; }
-    status.Text = T("Connecting to ", "Подключение к ") + s + "...";
+    if (s == "") { status.Text = ark::Tr("Set the server address first."); return; }
+    status.Text = ark::Tr("Connecting to ") + s + "...";
     print("netplay: joining " + s);
     ark::ExecCommand("open " + s);
 }
@@ -86,7 +86,7 @@ void FixSlots(AShooterGameMode@ gm) {
     gs.NumReservedSlotsConfig = 0;
     if (gs.MaxPlayers < maxPlayers) gs.MaxPlayers = maxPlayers;
     print("netplay: hosting, " + gs.MaxPlayers + " player slots");
-    status.Text = T("Hosting. Friends join with your IP.", "Сервер запущен. Друзья подключаются по вашему IP.");
+    status.Text = ark::Tr("Hosting. Friends join with your IP.");
 }
 
 // ---------------------------------------------------------------- survivors
@@ -128,9 +128,9 @@ class Setting {
     float value;
     bool haveOriginal;
     float original;  // the game's value, put back on reset / unload
-    Setting(const string &in key, const string &in en, const string &in ru, int where, const string &in field,
+    Setting(const string &in key, const string &in en, int where, const string &in field,
             int kind, float min = 0, float max = 10, float step = 0.25f) {
-        this.key = key; this.label = T(en, ru); this.where = where; this.field = field;
+        this.key = key; this.label = en;  // shown translated: window texts by arkml.ui, messages via ark::Tr this.where = where; this.field = field;
         this.kind = kind; this.min = min; this.max = max; this.step = step;
     }
     void Changed(float v) { isSet = true; value = v; ark::SaveConfig(key, Text(v)); }
@@ -145,36 +145,36 @@ class Setting {
 const int GM = 0, GS = 1, BOTH = 2;
 const int F = 0, I = 1, B = 2;
 array<Setting@> SETTINGS = {
-    Setting("third_person", "Third person view", "Вид от третьего лица", GS, "bAllowThirdPersonPlayer", B),
-    Setting("map_player_location", "Players on the map", "Игроки на карте", GS, "bMapPlayerLocation", B),
-    Setting("crosshair", "Crosshair", "Прицел", GS, "bServerCrosshair", B),
-    Setting("pve_no_friendly_fire", "No friendly fire", "Без урона по своим", BOTH, "bPvEDisableFriendlyFire", B),
-    Setting("max_tribe_players", "Max players in a tribe", "Игроков в племени", BOTH, "MaxNumberOfPlayersInTribe", I, 1, 50, 1),
-    Setting("day_cycle_speed", "Day cycle speed", "Скорость смены суток", GS, "DayCycleSpeedScale", F, 0.1f, 10, 0.1f),
-    Setting("day_speed", "Day length speed", "Скорость дня", GS, "DayTimeSpeedScale", F, 0.1f, 10, 0.1f),
-    Setting("night_speed", "Night length speed", "Скорость ночи", GS, "NightTimeSpeedScale", F, 0.1f, 10, 0.1f),
-    Setting("dino_damage", "Wild dino damage", "Урон диких динозавров", GM, "DinoDamageMultiplier", F),
-    Setting("dino_resistance", "Wild dino resistance", "Защита диких динозавров", GM, "DinoResistanceMultiplier", F),
-    Setting("tamed_dino_resistance", "Tamed dino resistance", "Защита приручённых", GM, "TamedDinoResistanceMultiplier", F),
-    Setting("structure_damage", "Structure damage", "Урон по постройкам", GM, "StructureDamageMultiplier", F),
-    Setting("structure_resistance", "Structure resistance", "Прочность построек", GM, "StructureResistanceMultiplier", F),
-    Setting("dino_food_drain", "Dino food drain", "Расход еды динозавров", GM, "DinoCharacterFoodDrainMultiplier", F),
-    Setting("dino_stamina_drain", "Dino stamina drain", "Расход выносливости динозавров", GM, "DinoCharacterStaminaDrainMultiplier", F),
-    Setting("dino_health_recovery", "Dino health recovery", "Восстановление здоровья динозавров", GM, "DinoCharacterHealthRecoveryMultiplier", F),
-    Setting("resource_health", "Resource node health", "Прочность ресурсов", GM, "HarvestHealthMultiplier", F),
-    Setting("spoiling_time", "Spoiling time", "Время порчи", BOTH, "GlobalSpoilingTimeMultiplier", F),
-    Setting("item_decomposition", "Dropped item lifetime", "Время жизни выброшенных вещей", BOTH, "GlobalItemDecompositionTimeMultiplier", F),
-    Setting("corpse_decomposition", "Corpse lifetime", "Время жизни трупов", BOTH, "GlobalCorpseDecompositionTimeMultiplier", F),
-    Setting("crop_growth", "Crop growth speed", "Скорость роста урожая", GM, "CropGrowthSpeedMultiplier", F),
-    Setting("crop_decay", "Crop decay speed", "Скорость гниения урожая", GM, "CropDecaySpeedMultiplier", F),
-    Setting("mating_interval", "Mating interval", "Интервал спаривания", GM, "MatingIntervalMultiplier", F),
-    Setting("egg_hatch_speed", "Egg hatch speed", "Скорость вылупления", BOTH, "EggHatchSpeedMultiplier", F, 0, 50, 0.5f),
-    Setting("baby_mature_speed", "Baby mature speed", "Скорость взросления", GM, "BabyMatureSpeedMultiplier", F, 0, 50, 0.5f),
-    Setting("baby_food", "Baby food consumption", "Расход еды детёнышами", GM, "BabyFoodConsumptionSpeedMultiplier", F),
-    Setting("imprinting_speed", "Imprinting speed", "Скорость импринтинга", GM, "BabyImprintingSpeedScale", F),
-    Setting("cuddle_interval", "Cuddle interval", "Интервал ухода за детёнышем", GM, "BabyCuddleIntervalMultiplier", F),
-    Setting("anyone_imprint", "Anyone can imprint", "Импринтинг любым игроком", GS, "bAllowAnyoneBabyImprintCuddle", B),
-    Setting("egg_lay_interval", "Egg laying interval", "Интервал откладывания яиц", GM, "LayEggIntervalMultiplier", F)
+    Setting("third_person", "Third person view", GS, "bAllowThirdPersonPlayer", B),
+    Setting("map_player_location", "Players on the map", GS, "bMapPlayerLocation", B),
+    Setting("crosshair", "Crosshair", GS, "bServerCrosshair", B),
+    Setting("pve_no_friendly_fire", "No friendly fire", BOTH, "bPvEDisableFriendlyFire", B),
+    Setting("max_tribe_players", "Max players in a tribe", BOTH, "MaxNumberOfPlayersInTribe", I, 1, 50, 1),
+    Setting("day_cycle_speed", "Day cycle speed", GS, "DayCycleSpeedScale", F, 0.1f, 10, 0.1f),
+    Setting("day_speed", "Day length speed", GS, "DayTimeSpeedScale", F, 0.1f, 10, 0.1f),
+    Setting("night_speed", "Night length speed", GS, "NightTimeSpeedScale", F, 0.1f, 10, 0.1f),
+    Setting("dino_damage", "Wild dino damage", GM, "DinoDamageMultiplier", F),
+    Setting("dino_resistance", "Wild dino resistance", GM, "DinoResistanceMultiplier", F),
+    Setting("tamed_dino_resistance", "Tamed dino resistance", GM, "TamedDinoResistanceMultiplier", F),
+    Setting("structure_damage", "Structure damage", GM, "StructureDamageMultiplier", F),
+    Setting("structure_resistance", "Structure resistance", GM, "StructureResistanceMultiplier", F),
+    Setting("dino_food_drain", "Dino food drain", GM, "DinoCharacterFoodDrainMultiplier", F),
+    Setting("dino_stamina_drain", "Dino stamina drain", GM, "DinoCharacterStaminaDrainMultiplier", F),
+    Setting("dino_health_recovery", "Dino health recovery", GM, "DinoCharacterHealthRecoveryMultiplier", F),
+    Setting("resource_health", "Resource node health", GM, "HarvestHealthMultiplier", F),
+    Setting("spoiling_time", "Spoiling time", BOTH, "GlobalSpoilingTimeMultiplier", F),
+    Setting("item_decomposition", "Dropped item lifetime", BOTH, "GlobalItemDecompositionTimeMultiplier", F),
+    Setting("corpse_decomposition", "Corpse lifetime", BOTH, "GlobalCorpseDecompositionTimeMultiplier", F),
+    Setting("crop_growth", "Crop growth speed", GM, "CropGrowthSpeedMultiplier", F),
+    Setting("crop_decay", "Crop decay speed", GM, "CropDecaySpeedMultiplier", F),
+    Setting("mating_interval", "Mating interval", GM, "MatingIntervalMultiplier", F),
+    Setting("egg_hatch_speed", "Egg hatch speed", BOTH, "EggHatchSpeedMultiplier", F, 0, 50, 0.5f),
+    Setting("baby_mature_speed", "Baby mature speed", GM, "BabyMatureSpeedMultiplier", F, 0, 50, 0.5f),
+    Setting("baby_food", "Baby food consumption", GM, "BabyFoodConsumptionSpeedMultiplier", F),
+    Setting("imprinting_speed", "Imprinting speed", GM, "BabyImprintingSpeedScale", F),
+    Setting("cuddle_interval", "Cuddle interval", GM, "BabyCuddleIntervalMultiplier", F),
+    Setting("anyone_imprint", "Anyone can imprint", GS, "bAllowAnyoneBabyImprintCuddle", B),
+    Setting("egg_lay_interval", "Egg laying interval", GM, "LayEggIntervalMultiplier", F)
 };
 
 // Leash: how far remote players may go from the host (game default 30590 units = ~306 m).
@@ -311,13 +311,13 @@ void ResetAll() {
 }
 
 void BuildServerWindow() {
-    serverWin.Label(T("Work while you host.", "Действуют, пока вы хост."));
-    serverWin.Label(T("XP, taming, harvest: Rates mod.", "Опыт, приручение: мод Rates."));
+    serverWin.Label(ark::Tr("Work while you host."));
+    serverWin.Label(ark::Tr("XP, taming, harvest: Rates mod."));
     string lm = ark::Config("leash_distance_m", "");
     if (lm != "") { leashSet = true; leashMeters = parseFloat(lm); leashOff = leashMeters <= 0; }
-    leashCtl = serverWin.Number(T("Leash to host, m (0=off)", "Привязка к хосту, м (0=выкл)"), 0, 10000, 50,
+    leashCtl = serverWin.Number(ark::Tr("Leash to host, m (0=off)"), 0, 10000, 50,
                                 leashSet ? leashMeters : LEASH_DEFAULT_M, UI::NumberFn(LeashChanged));
-    serverWin.Check(T("Map around all players", "Карта вокруг всех"), streamAll,
+    serverWin.Check(ark::Tr("Map around all players"), streamAll,
                     function(bool on) { streamAll = on; ark::SaveConfig("stream_around_players", on); });
     for (uint i = 0; i < SETTINGS.length(); i++) {
         Setting@ s = SETTINGS[i];
@@ -327,7 +327,86 @@ void BuildServerWindow() {
         if (s.kind == B) s.ctl = serverWin.Check(s.label, s.isSet && s.value != 0, UI::CheckFn(s.ChangedBool));
         else s.ctl = serverWin.Number(s.label, s.min, s.max, s.step, s.isSet ? s.value : 1, UI::NumberFn(s.Changed));
     }
-    serverWin.Button(T("RESET ALL TO GAME VALUES", "СБРОСИТЬ ВСЁ"), function() { ResetAll(); });
+    serverWin.Button(ark::Tr("RESET ALL TO GAME VALUES"), function() { ResetAll(); });
+}
+
+// ---------------------------------------------------------------- dedicated server
+
+// `dedicated = true` in config.ini: the game is only a server. It hosts the island by itself as
+// soon as the main menu is up, never spawns a survivor of its own, draws no world (the 3D scene is
+// switched off, the menus still work) and saves the island every `save_minutes`.
+bool dedicated = false;
+bool renderingOff = false;
+float hostAskedAt = -1000;
+float lastSave = 0;
+float saveMinutes = 10;
+string playerList = "";
+
+bool InMainMenu() {
+    UWorld@ w = World();
+    if (w is null) return false;
+    string level = UGameplayStatics::GetCurrentLevelName(w, true);
+    return level.findFirst("MainMenu") >= 0;
+}
+
+void SetRendering(bool on) {
+    if (renderingOff == !on) return;
+    renderingOff = !on;
+    FViewport_SetGameRenderingEnabled(on, 0);
+    print("netplay: world rendering " + (on ? "on" : "off"));
+}
+
+// Names of the remote players, "a, b" (the host itself is not a player in dedicated mode).
+string RemotePlayers(int &out n) {
+    n = 0;
+    string names = "";
+    UWorld@ w = World();
+    AGameStateBase@ gs = w is null ? null : w.GameState;
+    if (gs is null) return names;
+    for (uint i = 0; i < gs.PlayerArray.Num(); i++) {
+        APlayerState@ ps = gs.PlayerArray[i];
+        APlayerController@ pc = ps is null ? null : cast<APlayerController>(ps.GetOwner());
+        if (pc is null || pc.IsLocalController()) continue;
+        names += (n++ > 0 ? ", " : "") + ps.PlayerName;
+    }
+    return names;
+}
+
+void SaveNow(AShooterGameMode@ gm) {
+    gm.SaveWorld(false, false);
+    lastSave = ark::Time();
+    print("netplay: island saved");
+}
+
+void DedicatedTick(AShooterGameMode@ gm) {
+    if (gm is null) {
+        if (renderingOff) SetRendering(true);
+        // main menu: host (again after a failed attempt or a crash of the map, every 30 s at most)
+        if (InMainMenu() && ark::Time() - hostAskedAt > 30) {
+            hostAskedAt = ark::Time();
+            Host();
+        }
+        return;
+    }
+    if (lastSave == 0) lastSave = ark::Time();
+    SetRendering(false);
+    // The single-player save gives the host its survivor back on load: leave it asleep where it
+    // stands, as the game leaves a player who logged out.
+    APlayerController@ me = cast<APlayerController>(ark::GetPlayerController());
+    AShooterCharacter@ body = me is null ? null : cast<AShooterCharacter>(me.Pawn);
+    if (body !is null) {
+        me.UnPossess();
+        body.SetSleeping(true, false);
+        print("netplay: the server's own survivor is asleep (the server plays no one)");
+    }
+    int n;
+    string names = RemotePlayers(n);
+    if (names != playerList) {
+        print("netplay: players (" + n + "): " + (n == 0 ? "-" : names));
+        playerList = names;
+    }
+    status.Text = ark::Tr("Dedicated server. Players: ") + n + (n > 0 ? " (" + names + ")" : "");
+    if (saveMinutes > 0 && ark::Time() - lastSave > saveMinutes * 60) SaveNow(gm);
 }
 
 // ---------------------------------------------------------------- lifecycle
@@ -335,6 +414,7 @@ void BuildServerWindow() {
 void Tick() {
     ShowServer();
     AShooterGameMode@ gm = HostedMode();
+    if (dedicated) DedicatedTick(gm);
     if (gm is null) return;
     FixSlots(gm);
     ApplySettings(gm);
@@ -355,12 +435,14 @@ void OnLoad() {
     // A client finished loading and asks to be let in: without a pawn the game shows the spawn
     // screen of a NEW survivor. Give returning players their saved one first.
     ark::HookNative("_ZN24AShooterPlayerController36DoServerCheckUnfreeze_ImplementationEv", function(ark::NativeCall@ c) {
-        if (RestoreSurvivor(cast<AShooterPlayerController>(c.Object(0)))) c.SetReturn(0);
+        AShooterPlayerController@ pc = cast<AShooterPlayerController>(c.Object(0));
+        if (dedicated && pc !is null && pc.IsLocalController()) { c.SetReturn(0); return; }  // the server has no survivor
+        if (RestoreSurvivor(pc)) c.SetReturn(0);
     });
     // The pull-back of remote players: skipped with the leash off; with the map loaded around
     // every player only its distance test is kept (every tile "contains" every player).
     ark::HookNative("_ZN16AShooterGameMode32ListenServerClampPlayerLocationsEv", function(ark::NativeCall@ c) {
-        if (leashOff) { c.SetReturn(0); return; }
+        if (leashOff || dedicated) { c.SetReturn(0); return; }
         if (!streamAll || points == 0) return;
         inClamp = true;
         c.CallOriginal();
@@ -370,23 +452,35 @@ void OnLoad() {
         if (inClamp && cast<ATileStreamingVolume>(c.Object(0)) !is null) c.SetReturn(1);
     });
     streamAll = ark::Config("stream_around_players", true);
+    dedicated = ark::Config("dedicated", false);
+    saveMinutes = ark::Config("save_minutes", 10.0f);
     points = FMemory_Malloc(MAX_POINTS * 12, 16);
     ark::HookNative("_ZN17UWorldComposition20UpdateStreamingStateEPK7FVectori", StreamingHook);
     leashAddr = mem::Symbol("GListenServerTetherDistanceMultiplier");
     if (leashAddr != 0) leashOriginal = mem::ReadFloat(leashAddr);
 
-    status = win.Label(T("Host your island or join a friend.", "Запустите свой остров или подключитесь к другу."));
+    status = win.Label(ark::Tr("Host your island or join a friend."));
     serverLabel = win.Label("");
     ShowServer();
-    win.Button(T("HOST", "СОЗДАТЬ СЕРВЕР"), function() { Host(); });
-    win.Button(T("JOIN", "ПОДКЛЮЧИТЬСЯ"), function() { Join(); });
-    win.Button(T("LEAVE", "ОТКЛЮЧИТЬСЯ"), function() { Leave(); });
-    win.Button(T("SERVER SETTINGS", "НАСТРОЙКИ СЕРВЕРА"), function() { serverWin.Show(); });
+    win.Button(ark::Tr("HOST"), function() { Host(); });
+    win.Button(ark::Tr("JOIN"), function() { Join(); });
+    win.Button(ark::Tr("LEAVE"), function() { Leave(); });
+    win.Button(ark::Tr("SERVER SETTINGS"), function() { serverWin.Show(); });
+    win.Check(ark::Tr("Dedicated server"), dedicated, function(bool on) {
+        dedicated = on;
+        ark::SaveConfig("dedicated", on);
+        if (!on) SetRendering(true);
+    });
+    win.Button(ark::Tr("SAVE THE ISLAND NOW"), function() {
+        AShooterGameMode@ gm = HostedMode();
+        if (gm !is null) SaveNow(gm);
+    });
     BuildServerWindow();
     ark::Every(1, function() { Tick(); });
 }
 
 void OnUnload() {
+    if (renderingOff) SetRendering(true);
     if (points != 0) { FMemory_Free(points); points = 0; }
     RestoreSettings();
     leashSet = false;

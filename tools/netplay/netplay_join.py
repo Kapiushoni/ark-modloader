@@ -39,6 +39,8 @@ def main():
     text = run("shell", f"cat {CONFIG} 2>/dev/null").stdout.replace("\r", "")
     line = f"server = {ip}"
     text = re.sub(r"(?m)^server\s*=.*$", line, text) if re.search(r"(?m)^server\s*=", text) else text + ("" if text.endswith("\n") or not text else "\n") + line + "\n"
+    # a player is not a server (e.g. a copy of an emulator that ran dedicated.py)
+    text = re.sub(r"(?m)^dedicated\s*=.*$", "dedicated = false", text)
     with tempfile.NamedTemporaryFile("w", delete=False, suffix=".ini", newline="\n") as f:
         f.write(text)
     # adb cannot write into Android/data directly on Android 11+: go through /data/local/tmp.

@@ -9,7 +9,7 @@
 *English: mod loader for ARK Mobile 2.0.29 (UE 4.17). A mod is a folder with a mod.json:
 AngelScript scripts with direct access to the game's classes, fields and functions (plus hooks on
 UFunctions and on any exported C++ function), native libraries and .pak files (own assets and
-blueprints), with dependencies and live reload. Installs on the MuMu emulator (Windows installer)
+blueprints, made in the Unreal Engine 4.17 editor with the ARK Mobile Dev Kit), with dependencies and live reload. Installs on the MuMu emulator (Windows installer)
 or on a rooted phone (Magisk / Zygisk module).*
 
 > Только для одиночной игры и неофициальных серверов. Проект не связан со Studio Wildcard.
@@ -27,6 +27,10 @@ or on a rooted phone (Magisk / Zygisk module).*
   - `ark::Hook("AShooterCharacter.ServerCheckDrinkingWater", ...)` — хук UFunction (pre/post, отмена, параметры);
   - `ark::HookNative("<символ>", ...)` — хук на **любую экспортированную C++-функцию** (аргументы, оригинал, результат);
   - `#pragma native "bool APrimalCharacter::IsAlive() const" "<символ>"` — вызов любой функции движка.
+- **Моды в редакторе Unreal Engine 4.17 — [ARK Mobile Dev Kit](tools/ue/devkit/README.md)**: предметы,
+  варианты динозавров, постройки и окна делаются блюпринтами-наследниками классов игры (камня, додо,
+  ящика…); в игре модель, ИИ и иконки остаются её. Без Visual Studio и Python: `setup.bat` готовит
+  редактор из `.obb` своей игры, `build_mod.bat` собирает папку мода. Архив `ArkDevKit-<версия>.zip` в релизах.
 - **Pak-файлы в модах**: свои ассеты и блюпринты (`/Game/Mods/...`) или замена ассетов игры.
   `tools/pak.py` собирает и распаковывает паки (прямо из .obb игры), `tools/uasset.py` правит
   cooked-ассеты без редактора. Пример: `mods/turbo_dodo`.
@@ -35,15 +39,27 @@ or on a rooted phone (Magisk / Zygisk module).*
   скрипт прерывается через 5 с, игра не падает.
 - **Меню MODS** (мод `arkml.modmenu`): иконки, версии, авторы, вкл/выкл, удаление в `ArkMods/.trash`,
   страница мода с его переключателями, окнами и SETTINGS, REFRESH, дамп SDK. Работает как экран
-  настроек игры. Русский и английский.
+  настроек игры.
+- **Языки — отдельный мод** `arkml.i18n`: тексты модов на языке игры (или телефона, или выбранном),
+  переводы — файлы `lang/<язык>.txt` в папке каждого мода, а чего в них нет, берётся из локализации
+  самой ARK (23 языка: «Wood» → «Дерево»). Может переключить на другой язык и саму игру. Без мода
+  всё на английском.
+- **Обработка крашей**: при падении игры — отчёт в `ArkMods/crashes/` (сигнал, регистры, стек с
+  именами функций игры, последние строки лога) и виновный мод. Мод не выключается: в меню MODS
+  под ним предупреждение, решает игрок. Выключается только мод, дважды подряд уронивший игру при
+  запуске (иначе до меню не дойти). Два падения подряд при запуске без виновника — безопасный
+  режим (только системные моды `arkml.*`) на один запуск.
 - **Библиотека интерфейса для модов** (мод `arkml.ui`): окна из виджетов игры, переключатели,
-  SETTINGS из `config.ini`, рисование поверх HUD, касания — `UI::` в скриптах и C API.
+  SETTINGS из `config.ini`, рисование поверх HUD, касания — `UI::` в скриптах и C API. С 1.2:
+  вкладки, элементы в ряд, заголовки, выбор, слайдер, поле ввода, прогресс-бар, картинки, плавающие
+  окна, скрытие/цвет/удаление элементов на лету.
 - **Автодополнение в VS Code**: DUMP SDK пишет `ArkMods/sdk/as.predefined` со всеми типами игры и
   API загрузчика (для расширения «AngelScript Language Server»).
 
 ## Моды в комплекте
 | мод | что делает |
 |---|---|
+| `arkml.i18n` | языки и переводы для загрузчика и всех модов; может переключить язык самой ARK |
 | `arkml.ui` | библиотека интерфейса для модов (нужна меню и модам с окнами) |
 | `arkml.modmenu` | меню MODS в главном меню и в игре |
 | Cheat Menu | полёт, бессмертие, бесконечные показатели, скорость |
@@ -52,6 +68,8 @@ or on a rooted phone (Magisk / Zygisk module).*
 | Rates | множители XP, приручения, сбора, урона, голода/жажды (на лету) |
 | Dirty Water | грязная вода отравляет (авторы: myxazaur, AmberModding) |
 | Netplay | игра с друзьями по IP: свой остров как сервер (экспериментально, см. ниже) |
+| Graphics | графика сверх меню игры: пресеты от «картошки» до «ультра», разрешение рендера, дальность прорисовки, трава, тени, текстуры, эффекты, лимит FPS |
+| Developer Tools | для авторов модов: поиск любого объекта игры, просмотр и правка полей, вызов функций, консоль, лог, FPS и память |
 | Hello Menu, Script Example | примеры |
 
 Ещё примеры в репозитории (не ставятся по умолчанию): `mods/examples_as/` (рефлексия, хуки, спавн,
@@ -60,6 +78,15 @@ or on a rooted phone (Magisk / Zygisk module).*
 
 ## Установка
 Готовые архивы — в [Releases](../../releases/latest).
+
+### Приложение AmberInstaller (root) — `AmberInstaller-<версия>.apk`
+Установка с самого устройства, без компьютера. Нужен root (Magisk, KernelSU, APatch или root эмулятора).
+1. Установите APK и откройте: приложение покажет root, версию игры и что уже установлено.
+2. «Установить» скачает последний релиз с GitHub (или «Установить из файла» — `-magisk.zip`).
+   - Magisk / KernelSU / APatch с Zygisk: ставится модуль, затем перезагрузка.
+   - Root без Zygisk (эмуляторы, MuMu): загрузчик кладётся к библиотекам игры, а её
+     `libgnustl_shared.so` правится прямо на устройстве (копия оригинала сохраняется).
+3. «Запустить игру». «Удалить» возвращает файл игры, моды и их настройки остаются.
 
 ### Телефон (root) — `ArkModLoader-<версия>-magisk.zip`
 Нужен телефон **arm64** с Android 7+ и root: **Magisk с включённым Zygisk** или
@@ -104,6 +131,24 @@ or on a rooted phone (Magisk / Zygisk module).*
 загруженная часть карты — нагрузка на устройство хоста: если игроки разошлись далеко и хост тормозит,
 выключите «Карта вокруг всех».
 
+### Выделенный сервер
+Отдельная копия игры работает только сервером: сама поднимает остров при запуске, своим персонажем
+не играет, мир не рисует (меньше нагрузка), сохраняет остров каждые 10 минут и перезапускается,
+если упала. Удобно держать остров на компьютере, пока друзья играют и без хоста.
+
+1. Отдельный экземпляр MuMu с игрой и ArkModLoader (в MuMu Multi-Instance: «Клонировать»
+   экземпляр, где игра уже установлена) — экран сервера будет чёрным, играть в нём нельзя.
+2. `dedicated_server.bat --serial 127.0.0.1:16384` (adb-адрес этого экземпляра из
+   MuMu Multi-Instance; без `--serial` — первый найденный) — и не закрывать окно: там адреса для друзей, кто зашёл и вышел, сохранения.
+   Параметры: `--map M_TheIsland --max-players 10 --save-minutes 10 --port 7777`.
+3. Игроки — как обычно: MODS → Netplay → JOIN. С другого экземпляра MuMu на том же компьютере
+   адрес сервера — `10.0.2.2`.
+
+Ctrl+C в окне останавливает реле и выключает режим сервера для следующего запуска игры.
+Персонаж из одиночной игры этого экземпляра засыпает там, где стоял. Вышедший игрок
+пропадает из списка через ~3 минуты (таймаут соединения движка). То же без компьютера —
+`dedicated = true` в `ArkMods/netplay/config.ini` или галочка в окне Netplay (с перезапуском игры).
+
 ## Свои моды
 Папка с модами: `Android/data/com.studiowildcard.wardrumstudios.ark/files/ArkMods/`
 
@@ -118,6 +163,8 @@ or on a rooted phone (Magisk / Zygisk module).*
 | `mods.ini`, `loader.log`, `sdk/` | какие моды включены, лог, дамп SDK и `as.predefined` |
 
 - Первый мод за 5 минут: **[mods/QUICKSTART.md](mods/QUICKSTART.md)**.
+- Моды-блюпринты в редакторе Unreal: **[ARK Mobile Dev Kit](tools/ue/devkit/README.md)**
+  (как устроено внутри — [tools/ue/README.md](tools/ue/README.md)).
 - Справка по скриптам, хукам, UI, нативным модам и пакам: **[mods/README.md](mods/README.md)**.
 - Формат `mod.json`: **[mods/MANIFEST.md](mods/MANIFEST.md)**.
 
@@ -127,6 +174,9 @@ or on a rooted phone (Magisk / Zygisk module).*
 | `loader/` | загрузчик (`libarkmodloader.so`): моды, скрипты (`src/script/`), паки, C API (`include/`), AngelScript |
 | `mods/` | встроенные моды, примеры, шаблоны, документация для моддеров; `mods/shared/` — общий код мод-библиотек (UMG, текстуры, связь с загрузчиком) |
 | `installer/`, `magisk/` | установщик для Windows/MuMu и Magisk/Zygisk-модуль |
+| `site/` | сайт AmberModding (статический; каталог модов — `tools/make_site.py`, публикация — `.github/workflows/pages.yml`) |
+| `amberinstaller/` | AmberInstaller — Android-приложение установщика (Java, без Gradle: `build.sh`) |
+| `tools/ue/` | редактор UE 4.17: проект `ShooterGame` с заготовками классов игры, `arkdevkit` (чтение игры, двойники, сборка модов), сборка Dev Kit |
 | `tools/` | сборка релизов, `deploy.sh` (разработка на MuMu), `pak.py`, `uasset.py`, `make_icons.py`, `netplay/` (реле и туннель для Netplay) |
 | `tests/` | тесты разбора `mod.json` (запускаются в CI) |
 | `research/` | пробные моды времён исследования игры (не собираются) |
@@ -143,6 +193,8 @@ cmake --build loader/build
 tools/make_dist.sh      # dist/ArkModLoader-<версия>.zip   (установщик для MuMu)
 tools/make_magisk.sh    # dist/ArkModLoader-<версия>-magisk.zip
 tools/deploy.sh         # разработка: залить загрузчик и моды в MuMu, перезапустить игру, показать лог
+amberinstaller/build.sh # amberinstaller/build/AmberInstaller-<версия>.apk (Android SDK build-tools, JDK 17)
+python -I tools/ue/make_devkit.py <версия>  # dist/ArkDevKit-<версия>.zip (собранные заготовки + .NET 10 SDK)
 ```
 GitHub Actions (`.github/workflows/build.yml`) на каждый push собирает всё, гоняет тесты и кладёт
 архивы в артефакты; тег `v<версия>` (равный `kVersion` в `loader/src/main.cpp`) публикует релиз.

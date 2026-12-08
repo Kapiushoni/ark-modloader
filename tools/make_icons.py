@@ -155,11 +155,39 @@ def icon_rates():
     return img, n
 
 
+def icon_i18n():  # a globe: outline, equator, two parallels, a meridian ellipse
+    img, d, n = tile((190, 120, 60), (96, 46, 16))
+    d.ellipse(P(18, 18, 110, 110), outline=WHITE, width=6 * S)
+    d.ellipse(P(44, 18, 84, 110), outline=WHITE, width=5 * S)
+    d.line(P(64, 18, 64, 110), fill=WHITE, width=5 * S)
+    d.line(P(20, 64, 108, 64), fill=WHITE, width=5 * S)
+    for y in (40, 88):
+        half = math.sqrt(46 ** 2 - (y - 64) ** 2)
+        d.line(P(64 - half + 3, y, 64 + half - 3, y), fill=WHITE, width=4 * S)
+    return img, n
+
+
 def icon_turbo():
     img, d, n = tile((200, 120, 40), (110, 50, 12))
     for i, y in enumerate((44, 64, 84)):
         d.rounded_rectangle(P(18 + i * 6, y - 4, 60 + i * 6, y + 4), radius=4 * S, fill=(255, 240, 200, 200))
     d.polygon(P(62, 30, 110, 64, 62, 98), fill=WHITE)
+    return img, n
+
+
+def icon_devtools():  # a magnifier over a bracket pair: inspect the game
+    img, d, n = tile((70, 90, 110), (24, 32, 44))
+    d.line(P(30, 34, 18, 64), fill=WHITE, width=6 * S)
+    d.line(P(18, 64, 30, 94), fill=WHITE, width=6 * S)
+    d.ellipse(P(42, 30, 92, 80), outline=WHITE, width=7 * S)
+    d.line(P(84, 72, 110, 98), fill=WHITE, width=9 * S)
+    return img, n
+
+
+def icon_graphics():  # a mountain under a sun: the picture
+    img, d, n = tile((60, 140, 190), (20, 50, 90))
+    d.ellipse(P(78, 22, 104, 48), fill=(255, 220, 120))
+    d.polygon(P(10, 100, 46, 46, 70, 78, 84, 62, 118, 100), fill=WHITE)
     return img, n
 
 
@@ -171,10 +199,17 @@ def main():
         save(img, n, os.path.join(ui, name + ".png"))
     for folder, fn in (("arkml_modmenu", icon_ui), ("arkml_ui", icon_uilib), ("cheat_menu", icon_cheat), ("hello_menu", icon_hello),
                        ("example", icon_example), ("spawner", icon_spawner), ("teleport", icon_teleport),
-                       ("rates", icon_rates), ("turbo_dodo", icon_turbo)):
+                       ("rates", icon_rates), ("turbo_dodo", icon_turbo), ("arkml_i18n", icon_i18n), ("devtools", icon_devtools),
+                       ("graphics", icon_graphics)):
         img, n = fn()
         save(img, n, os.path.join(ROOT, folder, "icon.png"))
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    if len(sys.argv) > 1:  # only these mods' icons: python -I tools/make_icons.py arkml_i18n
+        for folder in sys.argv[1:]:
+            img, n = globals()["icon_" + folder.replace("arkml_", "")]()
+            save(img, n, os.path.join(ROOT, folder, "icon.png"))
+    else:
+        main()

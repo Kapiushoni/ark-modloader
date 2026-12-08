@@ -1,0 +1,6 @@
+# template — русский. Строка: английский текст = перевод.
+MY FEATURE = МОЯ ФУНКЦИЯ
+My Mod = Мой мод
+Hello! = Привет!
+SAY HELLO = ПОЗДОРОВАТЬСЯ
+Hello was logged = Записано в лог

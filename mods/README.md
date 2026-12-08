@@ -14,6 +14,14 @@
 
 Папка: `/sdcard/Android/data/com.studiowildcard.wardrumstudios.ark/files/ArkMods/`.
 Лог: `ArkMods/loader.log` (ошибки скриптов — с файлом, строкой и стеком вызовов).
+Панель разработчика (мод `devtools`, MODS → Developer Tools → OPEN): найти объект по имени или классу,
+посмотреть и поменять его поля, перейти по ссылкам, вызвать функцию без параметров, выполнить
+консольную команду, прочитать конец лога, FPS и память поверх игры (HUD STATS).
+Краши: `ArkMods/crashes/crash-<время>.txt` — стек, регистры и виновный мод: тот, чей нативный код
+есть в стеке, иначе тот, чей скрипт выполнялся (падение внутри вызова движка из скрипта). Такой мод
+остаётся включённым, в меню под ним — «в прошлый раз уронил игру»; сам выключается, только если
+уронил игру при запуске два раза подряд (включить обратно — галочкой). Имена функций игры в стеке
+дописываются в отчёт при следующем запуске.
 
 ---
 
@@ -99,8 +107,10 @@ string s = cast<AShooterPlayerController>(ark::GetPlayerController()).GetTimeOfD
 | | |
 |---|---|
 | `print(s)`, `ark::Log(s)` | в `loader.log` с именем мода |
-| `ark::ModId()`, `ark::ModDir()`, `ark::Lang()` (`"en"`/`"ru"`), `ark::Time()` | |
-| `ark::Config(key, def)` | настройка из `config.ini` мода (`string`/`int`/`float`/`bool`); нет ключа — допишется |
+| `ark::ModId()`, `ark::ModDir()`, `ark::Time()` | |
+| `ark::Tr(text)` | текст на текущем языке: из `lang/<язык>.txt` мода, других модов или локализации игры (см. «Переводы») |
+| `ark::Lang()` | язык текстов модов: `"en"`, `"ru"`, `"de"`, `"pt-BR"`… (`"en"`, если мода `arkml.i18n` нет) |
+| `ark::Config(key, def)` | настройка из `config.ini` мода (`string`/`int`/`float`/`bool`); нет ключа — допишется. Ключи `state.*` — внутреннее состояние мода, в SETTINGS не показываются |
 | `ark::SaveConfig(key, value)` | записать настройку (остальные строки файла сохраняются) |
 | `ark::ConfigRange(key, min, max, step)` | диапазон для окна SETTINGS (кнопки −/+) |
 | `ark::Delay(sec, fn)`, `ark::Every(sec, fn)` → id, `ark::Cancel(id)` | таймеры |
@@ -149,6 +159,63 @@ UI::OnTouch(function(int phase, int finger, float x, float y) { return false; })
 Чтобы кнопка знала «свои» данные, передавай метод объекта: `win.Button(label, UI::ClickFn(obj.Click))`
 (так сделаны `spawner` и `teleport`).
 
+С `arkml.ui` 1.2 (зависимость `"arkml.ui": "^1.2"`) — больше элементов и раскладка. Пример со всем
+этим: окно UI Gallery в `mods/example`.
+```cpp
+win.Layout(600, 0, UI::Right, true);   // ширина, высота (0 = во весь экран), Center/Left/Right, плавающее
+win.Tab("ITEMS");                       // дальше — на этой вкладке; что выше первой вкладки — на всех
+win.Header("Раздел"); win.Separator(); win.Spacer(20);
+win.BeginRow(); win.Button("A"); win.Button("B"); win.EndRow();   // элементы в ряд
+UI::Control mode = win.Choice("MODE", "Easy|Normal|Hard", 1, function(int i) { });  // mode.Index
+UI::Control vol = win.Slider("VOLUME", 0, 100, 5, 50, function(float v) { });       // vol.Value
+UI::Control name = win.Input("NAME", "Dodo", function(const string &in s) { });     // name.Text
+UI::Control bar = win.Progress("LOADING", 0.3f);                                    // bar.Value = 0..1
+win.Image("icon.png", 96, 96);                                                      // файл из папки мода
+// у любого элемента: .Visible = false, .Enabled = false, .Color(1, 0.4f, 0.4f), .ResetColor(), .Remove()
+// у окна: .Clear() — убрать все элементы (для меняющихся списков), .ActiveTab
+```
+Плавающее окно не закрывает другие и не мешает касаниям игры вокруг себя. Поле ввода на Android
+открывает системный диалог ввода; функция получает текст после «Ok». Варианты выбора, заголовки
+и вкладки переводятся по `lang/` мода, как и остальные тексты. `UI::DrawText` рисует любой Юникод.
+Вид окон (прозрачность, масштаб текста) — MODS → ArkModLoader UI → SETTINGS.
+Нативным модам то же доступно через сервис `arkml.ui` версии 3 (`arkml_services.h`).
+
+#### Окна из редактора Unreal (`arkml.ui` 1.3)
+Окно можно нарисовать в редакторе UE 4.17 (Widget Blueprint), собрать в пак мода и управлять им
+из скрипта. Как собрать — [`tools/ue/README.md`](../tools/ue/README.md); пример — `mods/ui_editor_test`.
+```cpp
+UI::Widget menu = UI::LoadWidget("/Game/Mods/MyMod/W_Menu");   // класс W_Menu_C из пака мода
+menu.OnClick("OkButton", function() { menu.Hide(); });           // имена — из Hierarchy редактора
+menu.SetText("Title", "Привет");  menu.GetText("Title");          // TextBlock (у кнопки — текст в ней)
+menu.SetVisible("Panel", false);  menu.SetEnabled("OkButton", false);
+menu.Show();  menu.Hide();  menu.Toggle();  menu.Visible;  menu.Has("Title");  menu.Valid;
+UObject@ title = ark::FindObject(menu.PathOf("Title"));          // сам виджет — для остального через рефлексию
+```
+Окно создаётся при первом обращении и пересоздаётся после смены карты; заданные тексты,
+видимость и обработчики нажатий применяются к нему снова. `Show(z = 500)`: выше меню игры, ниже
+окон загрузчика и панели MODS (1000). Когда мод выгружается, его окна убираются.
+
+### Переводы (мод `arkml.i18n`)
+Пиши тексты по-английски, а переводы клади в папку мода: `lang/ru.txt`, `lang/de.txt`…
+```
+# Строка: английский текст = перевод. # — комментарий, 
+ — перенос строки, \= — знак «=».
+Spawner = Спавнер
+DINO LEVEL = УРОВЕНЬ ДИНО
+" spawned, level " = ", уровень "        # кавычки сохраняют пробелы по краям
+```
+- **Окна** (`UI::Window`, кнопки, подписи, переключатели) и название / описание мода в меню MODS
+  переводятся сами — в коде остаётся английский.
+- Текст, который собираешь в коде, переводи через `ark::Tr("...")`.
+- Сначала ищется в файле твоего мода, потом в файлах других модов, потом в локализации самой ARK
+  (её английский текст того же ключа: «Wood» → «Дерево», «BACK» → «НАЗАД»).
+- Язык меняется на лету (настройка `language` мода «Языки»): окна и меню перестраиваются сами.
+  Тексты, которые мод собрал сам, обнови, когда изменится `ark::Lang()`.
+
+Настройки мода «Языки» (`ArkMods/arkml.i18n/config.ini` или его SETTINGS):
+`language = game` (язык игры) / `device` (язык телефона) / код (`ru`, `en`, `de`, …);
+`game_language = ru` — переключить на этот язык саму ARK (пусто — как есть).
+
 ### Связь модов
 - Функции другого мода: `import int LibAdd(int, int) from "lib_mod_id";` (и `lib_mod_id` в `dependencies`).
 - Общие типы: `shared class` / `shared interface` с одинаковым объявлением в обоих модах.
@@ -157,6 +224,9 @@ UI::OnTouch(function(int phase, int finger, float x, float y) { return false; })
 ---
 
 ## Нативные моды (C++)
+Переводы в нативном моде: сервис `"arkml.i18n"` (`tr(text, owner)`, `lang()`, `revision()`) из
+`arkml_services.h`; файлы `lang/<язык>.txt` — как у скриптов.
+
 API: [`loader/include/arkmod.h`](../loader/include/arkmod.h) (версия 4), сервисы:
 [`loader/include/arkml_services.h`](../loader/include/arkml_services.h). Шаблон: `template/native/`.
 
@@ -172,7 +242,7 @@ extern "C" __attribute__((visibility("default"))) void ArkMod_Shutdown() { /* в
 ```
 - Всё, что мод зарегистрировал через API, загрузчик снимает сам при выгрузке. Мод, вызвавший
   `inline_hook`, на ходу не выгружается (изменения — после перезапуска игры).
-- `api->mod_dir()` — папка мода; `config_*` — его `config.ini`.
+- `api->mod_dir()` — папка мода; `config_*` — его `config.ini` (ключи `state.*` в SETTINGS не показываются).
 - `api->script_engine()` — движок AngelScript: зарегистрируй свои функции/типы в `ArkMod_Init`
   (подключи `angelscript.h` 2.39.0). Они живут, пока загружена библиотека. Так сделан `UI::` в `arkml_ui`.
 - `api->provide_service(name, &table)` / `api->get_service(name)` — таблицы функций для других модов.
@@ -198,7 +268,11 @@ python -I tools/uasset.py set   out/.../Dodo_Character_BP.uasset CharMoveComp Ma
 python -I tools/pak.py create  mods/my_mod/paks/my.pak src/        # src/Mods/MyMod/... -> /Game/Mods/MyMod/...
 ```
 Пример целиком — `mods/turbo_dodo` (пак собирает `tools/make_turbo_dodo.py` из файлов игры).
-Совсем новые блюпринты с логикой делаются в редакторе UE 4.17 (проект `ShooterGame`, cook под Android).
+Свои блюпринты — предметы, варианты динозавров, постройки, окна (Widget Blueprint) — делаются в редакторе
+UE 4.17 с **[ARK Mobile Dev Kit](../tools/ue/devkit/README.md)**: наследник класса игры хранит только
+изменённые поля, всё остальное в игре берётся у её настоящего класса. `build_mod.bat <папка>` кукает,
+пакует и собирает папку мода. Примеры: `ui_editor_test` (окно, `UI::LoadWidget`), `item_editor_test`,
+`dino_editor_test`, `structure_editor_test`.
 Класс, загруженный в главном меню, сборщик мусора выгрузит при переходе на карту — загружай, когда нужен.
 
 ---

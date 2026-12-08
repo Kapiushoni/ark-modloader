@@ -18,9 +18,61 @@ void OnLoad() {
     mult = win.Number("JUMP MULTIPLIER", 1, 10, 0.5f, 3);  // min, max, step, value
     win.Button("LOG POSITION", function() { print(posText); });
     UI::OnDraw(@DrawPosition);                            // draw over the game's HUD
+    BuildGallery();
+}
+
+// ---- every kind of control (arkml.ui 1.2): MODS -> Script Example -> UI Gallery
+UI::Window gallery("UI Gallery");
+UI::Control choice, slider, input, bar, echo, hidden;
+float barValue = 0;
+
+void BuildGallery() {
+    gallery.Layout(760);                                  // width; height 0 = full screen height
+    gallery.Label("Controls above the first tab are shown on every tab.");
+    gallery.Tab("BASIC");
+    gallery.Header("Buttons in a row");
+    gallery.BeginRow();
+    gallery.Button("ONE", function() { echo.Text = "pressed ONE"; });
+    gallery.Button("TWO", function() { echo.Text = "pressed TWO"; });
+    gallery.Button("THREE", function() { echo.Text = "pressed THREE"; });
+    gallery.EndRow();
+    echo = gallery.Label("-");
+    gallery.Separator();
+    gallery.Header("Values");
+    gallery.Check("A CHECK", true);
+    gallery.Number("A NUMBER", 0, 10, 1, 5);
+    choice = gallery.Choice("A CHOICE", "Easy|Normal|Hard", 1, function(int i) { echo.Text = "choice " + i; });
+    slider = gallery.Slider("A SLIDER", 0, 100, 5, 40, function(float v) { echo.Text = "slider " + v; });
+    gallery.Tab("MORE");
+    input = gallery.Input("NAME", "Dodo", function(const string &in s) { echo.Text = "typed: " + s; });
+    bar = gallery.Progress("PROGRESS", 0);
+    gallery.Image("icon.png", 96, 96);
+    gallery.BeginRow();
+    gallery.Button("SHOW / HIDE", function() { hiddenShown = !hiddenShown; hidden.Visible = hiddenShown; });
+    gallery.Button("RED / WHITE", function() { red = !red; if (red) hidden.Color(1, 0.4f, 0.4f); else hidden.ResetColor(); });
+    gallery.EndRow();
+    hidden = gallery.Label("Now you see me");
+    gallery.Spacer(10);
+    gallery.Button("SIDE PANEL", function() { side.Toggle(); });
+    // A floating window: stays open next to others and lets touches through to the game.
+    side.Layout(470, 400, UI::Right, true);
+    side.Header("Floating");
+    sideLabel = side.Label("-");
+    side.Button("CLOSE", function() { side.Hide(); });
+}
+bool hiddenShown = true, red = false;
+UI::Window side("Side panel");
+UI::Control sideLabel;
+
+void TickGallery(float dt) {
+    barValue += dt * 0.2f;
+    if (barValue > 1) barValue = 0;
+    bar.Value = barValue;
+    sideLabel.Text = "slider " + slider.Value + ", choice " + choice.Index + ", name " + input.Text;
 }
 
 void OnTick(float dt) {
+    TickGallery(dt);
     UObject@ world = ark::GetWorld();
     if (world !is null && world.GetName() != lastWorld) {
         lastWorld = world.GetName();

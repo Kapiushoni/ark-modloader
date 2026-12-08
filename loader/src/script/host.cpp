@@ -1,3 +1,4 @@
+#include "../crash.h"
 #include "internal.h"
 
 #include <time.h>
@@ -297,7 +298,9 @@ bool Call(Script* s, asIScriptFunction* fn, const std::function<void(asIScriptCo
     bool ok = ctx->Prepare(fn) >= 0;
     if (ok && args) args(ctx);
     ++gBusy;
+    crash::EnterScript(s->host.modId.c_str());  // a crash in an engine call it makes is blamed on it
     int r = ok ? ctx->Execute() : asERROR;
+    crash::LeaveScript();
     --gBusy;
     if (r == asEXECUTION_FINISHED) {
         if (ret) ret(ctx);

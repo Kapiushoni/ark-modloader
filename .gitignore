@@ -22,3 +22,24 @@ backup/
 # Mod paks built from game files (tools/make_giant_dodo.py)
 *.pak
 __pycache__/
+
+# UE editor project: game stand-ins (tools/ue/make_placeholders.py, made from game files) — only Content/Mods is ours
+tools/ue/ShooterGame/Content/*
+!tools/ue/ShooterGame/Content/Mods/
+tools/ue/arkexport/bin/
+tools/ue/arkexport/obj/
+tools/ue/ShooterGame/Binaries/
+tools/ue/ShooterGame/Intermediate/
+tools/ue/ShooterGame/Saved/
+tools/ue/ShooterGame/DerivedDataCache/
+tools/ue/ShooterGame/.vs/
+tools/ue/ShooterGame/*.sln
+
+# AmberInstaller: build output and the signing key (never commit)
+amberinstaller/build/
+*.keystore
+
+# Design mock-up, not part of the project
+/reference.jpg
+# Example mods built from our own editor assets (no game files inside): kept so they work as they are
+!mods/*_editor_test/paks/*.pak

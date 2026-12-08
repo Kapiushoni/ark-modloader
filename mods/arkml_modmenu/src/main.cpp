@@ -18,7 +18,6 @@ extern "C" __attribute__((visibility("default"))) int ArkMod_Init(const ArkModAP
         return 2;
     }
     if (!engine::InitWithResolver(api->find_symbol)) return 3;
-    i18n::Init(api->mods_dir);
     if (!umg::Init()) return 4;
     return menu::Start(ui) ? 0 : 5;
 }

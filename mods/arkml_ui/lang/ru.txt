@@ -1,0 +1,10 @@
+# arkml.ui — русский. Строка: английский текст = перевод.
+ON = ВКЛ
+OFF = ВЫКЛ
+SETTINGS = НАСТРОЙКИ
+No settings = Нет настроек
+(empty) = (пусто)
+(text settings: edit the mod's .ini in ArkMods) = (текстовые настройки меняются в config.ini мода)
+# Название и описание в меню МОДЫ
+ArkModLoader UI = Интерфейс модов
+UI library: mod windows, panel toggles, SETTINGS, HUD drawing and touches (UI:: for scripts). = Библиотека интерфейса: окна модов, переключатели, НАСТРОЙКИ, рисование поверх HUD и касания (UI:: для скриптов).

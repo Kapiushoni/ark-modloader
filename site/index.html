@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AmberModding — ArkModLoader, моды для ARK Mobile</title>
+<meta name="description" content="ArkModLoader — загрузчик модов для ARK: Survival Evolved Mobile 2.0.29: скрипты, хуки, pak-файлы, меню MODS, установщик для Android. Открытый исходный код.">
+<meta property="og:title" content="ArkModLoader — моды для ARK Mobile">
+<meta property="og:description" content="Загрузчик модов для ARK: Survival Evolved Mobile 2.0.29. Открытый исходный код, GPL-3.0.">
+<meta property="og:image" content="img/graphics.jpg">
+<link rel="icon" href="img/logo.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="nav">
+  <a class="brand" href="#top"><img src="img/logo.png" alt=""><span>Amber<b>Modding</b></span></a>
+  <nav>
+    <a href="#features" data-t="nav_features">Возможности</a>
+    <a href="#mods" data-t="nav_mods">Моды</a>
+    <a href="#install" data-t="nav_install">Установка</a>
+    <a href="#modders" data-t="nav_modders">Свой мод</a>
+    <a href="#devkit">Dev Kit</a>
+    <a href="#faq">FAQ</a>
+  </nav>
+  <div class="nav-right">
+    <button class="lang" id="lang" type="button">EN</button>
+    <a class="gh" href="https://github.com/Kapiushoni/ark-modloader" aria-label="GitHub">GitHub</a>
+  </div>
+</header>
+
+<main id="top">
+
+<section class="hero">
+  <div class="hero-text">
+    <p class="kicker">ArkModLoader <span id="hero-version"></span></p>
+    <h1 data-t="hero_title">Моды для ARK:&nbsp;Survival Evolved Mobile</h1>
+    <p class="lead" data-t="hero_lead">Загрузчик модов для ARK Mobile 2.0.29. Меню MODS прямо в игре, графика сверх настроек игры, читы, спавн, телепорты, игра с друзьями — и всё, что напишете вы сами.</p>
+    <div class="cta">
+      <a class="btn primary" href="#install" data-t="cta_download">Скачать</a>
+      <a class="btn" href="#modders" data-t="cta_make">Сделать свой мод</a>
+    </div>
+    <p class="note" data-t="hero_note">Бесплатно и с открытым кодом (GPL-3.0). Для одиночной игры и неофициальных серверов.</p>
+  </div>
+  <figure class="hero-shot"><img src="img/graphics.jpg" alt="Окно Graphics поверх главного меню ARK" width="1100" height="619"></figure>
+</section>
+
+<section id="features" class="section">
+  <h2 data-t="features_title">Что умеет</h2>
+  <div class="grid">
+    <article class="card">
+      <h3 data-t="f1_t">Меню MODS в игре</h3>
+      <p data-t="f1">Список модов с иконками и версиями, включение и выключение, настройки и окна модов — в главном меню и посреди игры.</p>
+    </article>
+    <article class="card">
+      <h3 data-t="f2_t">Скрипты с доступом ко всей игре</h3>
+      <p data-t="f2">AngelScript: классы, поля и функции ARK по именам, как в C++ движка. Хуки на функции игры, вызов любого кода движка.</p>
+    </article>
+    <article class="card">
+      <h3 data-t="f3_t">Свои ассеты и блюпринты</h3>
+      <p data-t="f3">Предметы, варианты динозавров, постройки и окна — в редакторе Unreal Engine 4.17, наследниками классов игры. Pak-файлы в модах, замена ассетов игры.</p>
+    </article>
+    <article class="card">
+      <h3 data-t="f4_t">Живая перезагрузка</h3>
+      <p data-t="f4">Сохранили файл мода — через пару секунд он уже работает в игре. Ошибка в скрипте пишется в лог с номером строки, игра не падает.</p>
+    </article>
+    <article class="card">
+      <h3 data-t="f5_t">Защита от крашей</h3>
+      <p data-t="f5">Если мод уронил игру, загрузчик найдёт виновника и выключит его при следующем запуске. Отчёт — в папке crashes.</p>
+    </article>
+    <article class="card">
+      <h3 data-t="f6_t">На языке игры</h3>
+      <p data-t="f6">Тексты модов переводятся файлами в их папках, недостающее берётся из локализации самой ARK — 23 языка.</p>
+    </article>
+  </div>
+</section>
+
+<section class="section shots">
+  <h2 data-t="shots_title">Как это выглядит</h2>
+  <div class="gallery">
+    <figure><a href="img/mods-menu.jpg"><img src="img/mods-menu.jpg" alt="" loading="lazy" width="1100" height="619"></a><figcaption data-t="shot1">Меню MODS</figcaption></figure>
+    <figure><a href="img/devtools.jpg"><img src="img/devtools.jpg" alt="" loading="lazy" width="1100" height="619"></a><figcaption data-t="shot2">Developer Tools: любой объект игры, его поля и функции</figcaption></figure>
+    <figure><a href="img/console.jpg"><img src="img/console.jpg" alt="" loading="lazy" width="1100" height="619"></a><figcaption data-t="shot3">Консоль движка и счётчик FPS</figcaption></figure>
+  </div>
+</section>
+
+<section id="mods" class="section">
+  <h2 data-t="mods_title">Моды в комплекте</h2>
+  <p class="sub" data-t="mods_sub">Ставятся вместе с загрузчиком. Ненужные выключаются в меню MODS.</p>
+  <div class="mods" id="mod-list"></div>
+</section>
+
+<section id="install" class="section">
+  <h2 data-t="install_title">Установка</h2>
+  <p class="sub"><span data-t="install_latest">Последняя версия:</span> <b id="latest">…</b> · <a href="https://github.com/Kapiushoni/ark-modloader/releases" data-t="install_all">все релизы</a></p>
+  <div class="install">
+    <article class="card way">
+      <img class="way-shot" src="img/installer.jpg" alt="" loading="lazy" width="420" height="747">
+      <div>
+        <h3>AmberInstaller <span class="tag" data-t="way1_tag">Android, root</span></h3>
+        <p data-t="way1">Приложение ставит, обновляет и удаляет загрузчик прямо с устройства. Magisk, KernelSU, APatch или root эмулятора.</p>
+        <ol>
+          <li data-t="way1_s1">Установите APK и откройте.</li>
+          <li data-t="way1_s2">Нажмите «Установить» — приложение скачает последнюю версию.</li>
+          <li data-t="way1_s3">«Запустить игру»: MODS — под EXIT в главном меню.</li>
+        </ol>
+        <a class="btn primary" id="dl-apk" href="https://github.com/Kapiushoni/ark-modloader/releases" data-t="dl_apk">Скачать APK</a>
+      </div>
+    </article>
+    <article class="card way">
+      <div>
+        <h3 data-t="way2_t">Телефон: модуль Magisk</h3>
+        <p data-t="way2">Для arm64-телефона с Android 7+ и Magisk с Zygisk (или KernelSU / APatch + ZygiskNext). Файлы игры не меняются.</p>
+        <ol>
+          <li data-t="way2_s1">Magisk → Модули → Установить из хранилища → zip.</li>
+          <li data-t="way2_s2">Перезагрузите телефон и запустите игру.</li>
+        </ol>
+        <a class="btn" id="dl-magisk" href="https://github.com/Kapiushoni/ark-modloader/releases" data-t="dl_magisk">Скачать модуль</a>
+      </div>
+    </article>
+    <article class="card way">
+      <div>
+        <h3 data-t="way3_t">Эмулятор MuMu (Windows)</h3>
+        <p data-t="way3">Установщик для компьютера: находит MuMu Player 12, ставит загрузчик и моды, запускает игру.</p>
+        <ol>
+          <li data-t="way3_s1">В MuMu включите root: Настройки → Другое.</li>
+          <li data-t="way3_s2">Распакуйте архив и запустите install.bat (нужен Python 3).</li>
+        </ol>
+        <a class="btn" id="dl-zip" href="https://github.com/Kapiushoni/ark-modloader/releases" data-t="dl_zip">Скачать для MuMu</a>
+      </div>
+    </article>
+  </div>
+  <p class="note" data-t="install_note">Нужна ARK: Survival Evolved Mobile версии 2.0.29. Моды и их настройки хранятся в Android/data/…/files/ArkMods и переживают обновления загрузчика.</p>
+</section>
+
+<section id="modders" class="section">
+  <h2 data-t="modders_title">Свой мод за пять минут</h2>
+  <div class="modders">
+    <div>
+      <p data-t="modders_1">Мод — это папка в ArkMods с файлом mod.json и скриптом. Никакой сборки: сохранили — загрузчик перезагрузил мод на лету.</p>
+      <p data-t="modders_2">Имена классов и полей берутся из дампа SDK (MODS → DUMP SDK), автодополнение в VS Code — оттуда же. Developer Tools покажет любой объект игры вживую.</p>
+      <ul class="links">
+        <li><a href="https://github.com/Kapiushoni/ark-modloader/blob/main/mods/README.md" data-t="doc_guide">Руководство для авторов модов</a></li>
+        <li><a href="https://github.com/Kapiushoni/ark-modloader/blob/main/mods/MANIFEST.md" data-t="doc_manifest">Формат mod.json</a></li>
+        <li><a href="https://github.com/Kapiushoni/ark-modloader/tree/main/mods/examples_as" data-t="doc_examples">Примеры: хуки, спавн, интерфейс</a></li>
+        <li><a href="https://github.com/Kapiushoni/ark-modloader/tree/main/mods/template" data-t="doc_template">Шаблоны модов</a></li>
+      </ul>
+    </div>
+    <div class="code">
+      <div class="file">ArkMods/speed/mod.json</div>
+<pre><code>{
+  "id": "speed",
+  "name": "Speed",
+  "version": "1.0.0",
+  "dependencies": { "arkml.ui": "^1.0" }
+}</code></pre>
+      <div class="file">ArkMods/speed/main.as</div>
+<pre><code><span class="k">UI::Window</span> win(<span class="s">"Speed"</span>);
+<span class="k">UI::Control</span> mult = win.Number(<span class="s">"SPEED x"</span>, 1, 5, 0.5f, 2,
+                              <span class="k">function</span>(<span class="k">float</span> v) { });
+
+<span class="k">void</span> OnTick(<span class="k">float</span> dt) {
+    <span class="k">ACharacter@</span> me = cast&lt;<span class="k">ACharacter</span>&gt;(ark::GetPlayerPawn());
+    <span class="k">if</span> (me <span class="k">is null</span>) <span class="k">return</span>;   <span class="c">// main menu</span>
+    me.CharacterMovement.MaxWalkSpeed = 600 * mult.Value;
+}</code></pre>
+    </div>
+  </div>
+</section>
+
+<section id="devkit" class="section">
+  <h2 data-t="devkit_title">Моды в редакторе Unreal: ARK Mobile Dev Kit</h2>
+  <p class="sub" data-t="devkit_sub">Блюпринты вместо кода: берёте класс игры — камень, додо, ящик — и меняете в редакторе то, что нужно. Модель, ИИ, иконки и всё остальное остаются от игры.</p>
+  <div class="devkit">
+    <ol class="steps">
+      <li data-t="devkit_1">Установите Unreal Engine 4.17 из Epic Games Launcher (с платформой Android).</li>
+      <li data-t="devkit_2">Распакуйте Dev Kit в короткую папку, например C:\ArkDevKit, положите в Game файлы .obb своей игры и запустите setup.bat — он сделает в редакторе двойников всех классов игры.</li>
+      <li data-t="devkit_3">Откройте редактор (open_editor.bat), создайте блюпринт-наследника в Content/Mods/&lt;мод&gt; и поменяйте Class Defaults.</li>
+      <li data-t="devkit_4">build_mod.bat &lt;мод&gt; соберёт готовую папку мода для ArkMods.</li>
+    </ol>
+    <div>
+      <p data-t="devkit_note">Без Visual Studio и Python. Файлы игры не распространяются: каждый готовит редактор из своей копии игры. Примеры внутри: окно, предмет, динозавр, постройка.</p>
+      <div class="cta">
+        <a class="btn primary" id="dl-devkit" href="https://github.com/Kapiushoni/ark-modloader/releases" data-t="dl_devkit">Скачать Dev Kit</a>
+        <a class="btn" href="https://github.com/Kapiushoni/ark-modloader/blob/main/tools/ue/devkit/README.md" data-t="devkit_guide">Инструкция</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="faq" class="section">
+  <h2>FAQ</h2>
+  <details><summary data-t="q1">Можно ли играть с модами на официальных серверах?</summary><p data-t="a1">Нет. Загрузчик сделан для одиночной игры и неофициальных серверов. Мод Netplay даёт поиграть с друзьями на своём острове.</p></details>
+  <details><summary data-t="q2">Какая версия игры нужна?</summary><p data-t="a2">ARK: Survival Evolved Mobile 2.0.29 (versionCode 152). На других версиях загрузчик может не работать — установщики предупредят.</p></details>
+  <details><summary data-t="q3">Без root можно?</summary><p data-t="a3">Пока нет: загрузчику нужно попасть в процесс игры. На компьютере проще всего эмулятор MuMu — root там включается в настройках.</p></details>
+  <details><summary data-t="q4">Как удалить?</summary><p data-t="a4">Кнопкой «Удалить» в AmberInstaller, в Magisk как обычный модуль или uninstall.bat на компьютере. Файл игры возвращается в исходный вид.</p></details>
+  <details><summary data-t="q5">Мод сломал игру — что делать?</summary><p data-t="a5">Перезапустите игру: загрузчик сам выключит мод, который её уронил, и отметит его в меню MODS. Отчёт лежит в ArkMods/crashes.</p></details>
+</section>
+
+</main>
+
+<footer class="footer">
+  <div><b>AmberModding</b> · <span data-t="footer_made">делаем ArkModLoader</span></div>
+  <div class="small" data-t="footer_legal">Не связано со Studio Wildcard. ARK: Survival Evolved — товарный знак Studio Wildcard. Файлы игры не распространяются.</div>
+  <div class="small"><a href="https://github.com/Kapiushoni/ark-modloader">GitHub</a> · GPL-3.0</div>
+</footer>
+
+<script src="mods.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

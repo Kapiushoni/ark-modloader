@@ -11,7 +11,7 @@ if(ARKML_STRIP)
 endif()
 
 add_library(arkmodloader SHARED
-    src/main.cpp src/json.cpp src/manifest.cpp src/pak.cpp src/elfsym.cpp src/sdk.cpp src/events.cpp src/i18n.cpp src/hook.cpp src/engine.cpp src/dispatch.cpp src/mods.cpp src/log.cpp src/ui_forward.cpp
+    src/main.cpp src/crash.cpp src/json.cpp src/manifest.cpp src/pak.cpp src/elfsym.cpp src/sdk.cpp src/events.cpp src/hook.cpp src/engine.cpp src/dispatch.cpp src/mods.cpp src/log.cpp src/ui_forward.cpp
     src/script/host.cpp src/script/ue.cpp src/script/api.cpp src/script/native_hook.cpp)
 
 # AngelScript 2.39.0 (vendored, zlib license; one documented change, see angelscript/VERSION.txt).
@@ -40,7 +40,7 @@ endforeach()
 # The in-game UI as a mod (mods/arkml_ui, id "arkml.ui"): built from its own sources plus the
 # loader's engine helpers, talking to the loader only through ArkModAPI and the "loader" service.
 add_library(arkml_ui SHARED ../mods/arkml_ui/src/main.cpp ../mods/arkml_ui/src/ui.cpp ../mods/shared/umg.cpp
-    ../mods/shared/shim.cpp ../mods/arkml_ui/src/script_ui.cpp ../mods/shared/texture.cpp src/engine.cpp src/elfsym.cpp src/i18n.cpp)
+    ../mods/shared/shim.cpp ../mods/arkml_ui/src/script_ui.cpp ../mods/shared/texture.cpp ../mods/shared/i18n.cpp src/engine.cpp src/elfsym.cpp)
 target_include_directories(arkml_ui PRIVATE ../mods/arkml_ui/src ../mods/shared include src angelscript/include)
 target_compile_options(arkml_ui PRIVATE -fvisibility=hidden -O2 -Wall)
 target_link_libraries(arkml_ui PRIVATE log dl)
@@ -49,13 +49,39 @@ set_target_properties(arkml_ui PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINAR
 
 # The MODS screen (mods/arkml_modmenu, id "arkml.modmenu"), built on arkml.ui's service.
 add_library(arkml_modmenu SHARED ../mods/arkml_modmenu/src/main.cpp ../mods/arkml_modmenu/src/menu.cpp
-    ../mods/shared/umg.cpp ../mods/shared/texture.cpp ../mods/shared/shim.cpp
-    src/engine.cpp src/elfsym.cpp src/i18n.cpp)
+    ../mods/shared/umg.cpp ../mods/shared/texture.cpp ../mods/shared/shim.cpp ../mods/shared/i18n.cpp
+    src/engine.cpp src/elfsym.cpp)
 target_include_directories(arkml_modmenu PRIVATE ../mods/arkml_modmenu/src ../mods/shared include src)
 target_compile_options(arkml_modmenu PRIVATE -fvisibility=hidden -O2 -Wall)
 target_link_libraries(arkml_modmenu PRIVATE log dl)
 target_link_options(arkml_modmenu PRIVATE -static-libstdc++ -Wl,--gc-sections ${ARKML_STRIP_FLAG})
 set_target_properties(arkml_modmenu PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/mods)
+
+# Languages and translations (mods/arkml_i18n, id "arkml.i18n"): the "arkml.i18n" service.
+add_library(arkml_i18n SHARED ../mods/arkml_i18n/src/main.cpp ../mods/arkml_i18n/src/locres.cpp
+    ../mods/shared/shim.cpp src/engine.cpp src/elfsym.cpp)
+target_include_directories(arkml_i18n PRIVATE ../mods/arkml_i18n/src ../mods/shared include src)
+target_compile_options(arkml_i18n PRIVATE -fvisibility=hidden -O2 -Wall)
+target_link_libraries(arkml_i18n PRIVATE log dl)
+target_link_options(arkml_i18n PRIVATE -static-libstdc++ -Wl,--gc-sections ${ARKML_STRIP_FLAG})
+set_target_properties(arkml_i18n PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/mods)
+
+# Developer Tools (mods/devtools): object browser / inspector, console, log, stats; uses arkml.ui 1.2.
+add_library(devtools SHARED ../mods/devtools/src/main.cpp ../mods/devtools/src/reflect.cpp
+    ../mods/shared/shim.cpp src/engine.cpp src/elfsym.cpp)
+target_include_directories(devtools PRIVATE ../mods/devtools/src ../mods/shared include src)
+target_compile_options(devtools PRIVATE -fvisibility=hidden -O2 -Wall)
+target_link_libraries(devtools PRIVATE log dl)
+target_link_options(devtools PRIVATE -static-libstdc++ -Wl,--gc-sections ${ARKML_STRIP_FLAG})
+set_target_properties(devtools PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/mods)
+
+# Graphics (mods/graphics): engine console variables with presets; uses arkml.ui 1.2.
+add_library(graphics SHARED ../mods/graphics/src/main.cpp ../mods/shared/cvar.cpp)
+target_include_directories(graphics PRIVATE ../mods/graphics/src ../mods/shared include)
+target_compile_options(graphics PRIVATE -fvisibility=hidden -O2 -Wall)
+target_link_libraries(graphics PRIVATE log dl)
+target_link_options(graphics PRIVATE -static-libstdc++ -Wl,--gc-sections ${ARKML_STRIP_FLAG})
+set_target_properties(graphics PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/mods)
 
 # Zygisk module of the Magisk package (phone): injects libarkmodloader.so into the game process.
 add_library(arkml_zygisk SHARED ../magisk/zygisk/module.cpp)

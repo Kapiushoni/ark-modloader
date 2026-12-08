@@ -315,6 +315,84 @@ bool Call1(UObject* obj, const char* fn, const void* arg, size_t size) {
     return c.Arg(0, arg, size).Run(obj);
 }
 
+bool CallN(UObject* obj, const char* fn, std::initializer_list<Arg> args, void* ret, size_t retSize) {
+    Call c(obj, fn);
+    if (!c.fn) return false;
+    int i = 0;
+    for (const Arg& a : args) c.Arg(i++, a.data, a.size);
+    if (!c.Run(obj)) return false;
+    if (ret) {
+        int o = engine::PropertyOffset(c.fn, "ReturnValue");
+        if (o < 0) return false;
+        std::memcpy(ret, c.buf + o, retSize);
+    }
+    return true;
+}
+
+float GetFloat(UObject* obj, const char* fn) {
+    float v = 0;
+    CallN(obj, fn, {}, &v, sizeof v);
+    return v;
+}
+
+std::string GetText(UObject* obj, const char* fn) {
+    Call c(obj, fn);
+    if (!c.Run(obj)) return "";
+    int o = engine::PropertyOffset(c.fn, "ReturnValue");
+    if (o < 0) return "";
+    // The returned FText stays in our buffer un-destroyed: one text reference leaks per call (tiny).
+    return engine::TextToUtf8(*reinterpret_cast<const ue4::FText*>(c.buf + o));
+}
+
+void SetTextProp(UObject* obj, const char* fn, const char* utf8) {
+    ue4::FText t = engine::MakeText(utf8 ? utf8 : "");
+    Call(obj, fn).Arg(0, t).Run(obj);
+}
+
+bool SetProp(UObject* obj, const char* prop, const void* data, size_t size) {
+    if (!obj) return false;
+    UObject* scope = obj;  // an object, then the struct type of each path element
+    int offset = 0;
+    std::string path = prop;
+    for (size_t start = 0;;) {
+        size_t dot = path.find('.', start);
+        std::string name = path.substr(start, dot == std::string::npos ? std::string::npos : dot - start);
+        UObject* p = engine::FindField(scope, name.c_str());
+        if (!p || !engine::IsProperty(p)) {
+            LOGE("umg: %s has no property %s", engine::Name(ClassOf(obj)).c_str(), prop);
+            return false;
+        }
+        offset += At<int32_t>(p, ue4::kProp_Offset);
+        if (dot == std::string::npos) break;
+        scope = At<UObject*>(p, ue4::kProp_Extra);  // StructProperty -> its UScriptStruct
+        start = dot + 1;
+    }
+    std::memcpy(reinterpret_cast<uint8_t*>(obj) + offset, data, size);
+    return true;
+}
+
+void CopyFont(UObject* dst, const char* prop, UObject* src, int size, bool inStyle) {
+    static int fObj = StructOffset("SlateFontInfo", "FontObject"), fFace = StructOffset("SlateFontInfo", "TypefaceFontName"),
+               fSize = StructOffset("SlateFontInfo", "Size");
+    int so = src ? engine::PropertyOffset(src, "Font") : -1;
+    int dp = dst ? engine::PropertyOffset(dst, prop) : -1;
+    if (dp < 0 || fObj < 0 || fFace < 0 || fSize < 0) return;
+    if (inStyle) {
+        UObject* p = engine::FindField(dst, prop);
+        UObject* strct = p ? At<UObject*>(p, ue4::kProp_Extra) : nullptr;
+        int f = strct ? engine::PropertyOffset(strct, "Font") : -1;
+        if (f < 0) return;
+        dp += f;
+    }
+    uint8_t* d = reinterpret_cast<uint8_t*>(dst) + dp;
+    if (so >= 0) {
+        const uint8_t* s = reinterpret_cast<uint8_t*>(src) + so;
+        std::memcpy(d + fObj, s + fObj, sizeof(void*));
+        std::memcpy(d + fFace, s + fFace, sizeof(ue4::FName));
+    }
+    std::memcpy(d + fSize, &size, sizeof size);
+}
+
 void ScaleCanvasHeight(UObject* slot, float factor) {
     int o = slot ? engine::PropertyOffset(slot, "LayoutData") : -1;
     if (o < 0) return;

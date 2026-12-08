@@ -1,0 +1,16 @@
+# teleport — русский. Строка: английский текст = перевод.
+Teleport = Телепорт
+"POINT " = "ТОЧКА "
+:  empty = :  пусто
+Not in game = Вы не в игре
+"Point " = "Точка "
+" saved" = " сохранена"
+" is empty" = " пуста"
+"Teleported to " = "Перемещён в "
+Teleport blocked here = Сюда переместиться нельзя
+Save a point, then jump back to it from anywhere. = Сохраните точку и возвращайтесь в неё откуда угодно.
+"SAVE HERE AS " = "СОХРАНИТЬ ЗДЕСЬ КАК "
+"GO TO " = "ПЕРЕЙТИ В "
+UP 1000 (UNSTUCK) = ВВЕРХ НА 1000 (ЕСЛИ ЗАСТРЯЛ)
+# Название и описание в меню МОДЫ
+Three saved teleport points and an up button. = Три сохраняемые точки телепорта и кнопка «вверх».

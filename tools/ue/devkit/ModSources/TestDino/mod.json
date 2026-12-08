@@ -1,0 +1,14 @@
+{
+  "id": "dino_editor_test",
+  "name": "Editor Dino Test",
+  "version": "0.1.0",
+  "description": "Example: a dino Blueprint made in the UE 4.17 editor as a child of the game's own Dodo (editor stand-in made by setup.bat), cooked into a pak and spawned in the game.",
+  "authors": [
+    "ArkModLoader"
+  ],
+  "loader": ">=1.0",
+  "dependencies": {
+    "arkml.ui": "^1.0"
+  },
+  "scripts": "main.as"
+}

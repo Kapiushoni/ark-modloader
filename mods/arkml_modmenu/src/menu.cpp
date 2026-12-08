@@ -259,7 +259,10 @@ UObject* ModIcon(const ModRow& m, UObject** image) {
     UObject* tile = umg::New(umg::Class("Border"));
     umg::SetBorderColor(tile, 0.08f + r * 0.3f, 0.08f + g * 0.3f, 0.1f + b * 0.3f, 1);
     umg::SetAlign(umg::AddChild(overlay, tile), umg::HFill, umg::VFill);
-    std::string initial = m.name.empty() ? "?" : m.name.substr(0, 1);
+    // the first character, not byte: a translated name may start with a two-byte letter ("Языки")
+    size_t len = m.name.empty() ? 0 : 1;
+    while (len < m.name.size() && (static_cast<unsigned char>(m.name[len]) & 0xC0) == 0x80) ++len;
+    std::string initial = len ? m.name.substr(0, len) : "?";
     umg::SetAlign(umg::AddChild(overlay, NewText(initial.c_str(), 44)), umg::HCenter, umg::VCenter);
     umg::AddChild(box, overlay);
     return box;
@@ -509,6 +512,10 @@ void RefreshPanel() {
     if (!gMods.host) return;
     if (!gArmed.empty() && gFrame - gArmedFrame > 120) gArmed.clear();  // ~4 s to confirm
     gModInfo = mods::PanelRows();
+    for (ModRow& m : gModInfo) {  // a mod's lang/<language>.txt may translate its name and description
+        m.name = i18n::Tr(m.name, m.Owner());
+        if (!m.description.empty()) m.description = i18n::Tr(m.description, m.Owner());
+    }
     if (!gDetailId.empty()) {  // a mod's page is shown in the panel instead of the list
         RefreshDetail();
         std::string info = InfoText();
@@ -586,7 +593,7 @@ void RefreshDetail() {
         if (m->loaded) {
             for (const Toggle& t : toggles) {
                 if (!m->Owns(t.owner)) continue;
-                Row tr = AddRow(list, t.label, "", false, 0);
+                Row tr = AddRow(list, i18n::Tr(t.label, t.owner), "", false, 0);  // the action keeps the English key
                 SetOnOff(tr, t.value && *t.value);
                 Bind(tr.button, Action{Action::FlipToggle, "", false, t.value, t.label, t.owner});
                 gDetailRows.push_back(tr);
@@ -594,7 +601,7 @@ void RefreshDetail() {
             }
             for (auto& w : windows) {
                 if (!m->Owns(w.second->owner) || !w.second->listed) continue;
-                Row wr = AddRow(list, w.second->title, "", false, 0);
+                Row wr = AddRow(list, i18n::Tr(w.second->title, w.second->owner), "", false, 0);
                 SetState(wr, i18n::Tr("OPEN >").c_str(), kLink);
                 Action a{Action::OpenWindow};
                 a.id = w.first;
@@ -782,6 +789,18 @@ void BuildOnOverlay() {
     if (gMenuMods) Bind(gMenuMods, Action{Action::TogglePanel});
 }
 
+// Another language or translation file: every text of ours is built again.
+void Relocalize() {
+    const bool wasOpen = gOpen;
+    if (gOpen) SetOpen(false);
+    for (UObject* w : {gMods.host, gGameBtn})
+        if (w && engine::IsValid(w)) umg::Call1(w, "RemoveFromParent", uint8_t(0));
+    BuildOnOverlay();
+    if (gMenuMirror.size() == 4 && engine::IsValid(gMenuMirror[3].first))  // the MODS entry under EXIT
+        umg::SetText(gMenuMirror[3].first, i18n::Tr("MODS").c_str());
+    if (wasOpen) SetOpen(true);
+}
+
 void Tick(void*) {
     ++gFrame;
     gRoot = static_cast<UObject*>(gUi->overlay());
@@ -793,7 +812,14 @@ void Tick(void*) {
     if (inMenu && gStyleBtn && gFrame % 10 == 0) AddMenuEntry();
     if (inMenu) for (auto& m : gMenuMirror) umg::Mirror(m.first, m.second);
     if (!gRoot || !gStyleBtn) return;  // the overlay takes the game's look from the main menu first
-    if (gRoot != gShownRoot) BuildOnOverlay();
+    static uint32_t langRevision = i18n::Revision();
+    if (gRoot != gShownRoot) {
+        BuildOnOverlay();
+        langRevision = i18n::Revision();
+    } else if (langRevision != i18n::Revision()) {
+        langRevision = i18n::Revision();
+        Relocalize();
+    }
     UObject* world = engine::World();
     if (world != gShownWorld) {  // a map load: start closed
         gShownWorld = world;

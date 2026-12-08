@@ -1,0 +1,32 @@
+# arkml.modmenu — русский. Строка: английский текст = перевод.
+MODS = МОДЫ
+BACK = НАЗАД
+REFRESH = ОБНОВИТЬ
+VIEW = ИНФО
+REQUIRED = НУЖЕН
+DUMP SDK = ДАМП SDK
+ON = ВКЛ
+OFF = ВЫКЛ
+OPEN > = ОТКРЫТЬ >
+SETTINGS = НАСТРОЙКИ
+by = автор:
+no description = нет описания
+Select a mod to view more information. = Выберите мод, чтобы увидеть подробности.
+Tap the bin again to move it to ArkMods/.trash: = Нажмите на корзину ещё раз, чтобы убрать в ArkMods/.trash:
+Moved to ArkMods/.trash = Перемещён в ArkMods/.trash
+Could not remove it - see loader.log = Не удалось убрать — см. loader.log
+Mods folder checked = Папка модов проверена
+SDK written to ArkMods/sdk/sdk.txt = SDK записан в ArkMods/sdk/sdk.txt
+SDK dump failed - see loader.log = Дамп SDK не удался — см. loader.log
+No mods in the ArkMods folder = В папке ArkMods нет модов
+# Пометки загрузчика у модов
+restart the game to apply = применится после перезапуска игры
+failed to load - see loader.log = не загрузился — см. loader.log
+script error - see loader.log = ошибка в скрипте — см. loader.log
+script errors - see loader.log = ошибки в скрипте — см. loader.log
+# Название и описание в меню МОДЫ
+Mod Menu = Меню модов
+The MODS screen: enable, remove and view mods; MODS entry in the main menu and in game. = Экран МОДЫ: включение, удаление и просмотр модов; пункт МОДЫ в главном меню и в игре.
+turned off: crashed the game at start twice = выключен: дважды уронил игру при запуске
+crashed the game last time (ArkMods/crashes) = в прошлый раз уронил игру (ArkMods/crashes)
+safe mode (2 crashes at start) - restart to retry = безопасный режим (2 краша при запуске) — перезапустите

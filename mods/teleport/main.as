@@ -1,9 +1,7 @@
 // Teleport: three saved points (kept in teleport/config.ini) and an "up" button for when you
 // are stuck. MODS panel -> Teleport -> "Teleport" OPEN >.
-const bool RU = ark::Lang() == "ru";
-string T(const string &in en, const string &in ru) { return RU ? ru : en; }
 
-UI::Window win(T("Teleport", "Телепорт"));
+UI::Window win(ark::Tr("Teleport"));
 UI::Control status;
 
 class Slot {
@@ -14,20 +12,20 @@ class Slot {
     void Show() {
         FVector p;
         label.Text = Parse(ark::Config(Key(), "none"), p)
-            ? T("POINT ", "ТОЧКА ") + n + ":  " + Fmt(p)
-            : T("POINT ", "ТОЧКА ") + n + T(":  empty", ":  пусто");
+            ? ark::Tr("POINT ") + n + ":  " + Fmt(p)
+            : ark::Tr("POINT ") + n + ark::Tr(":  empty");
     }
     void Save() {
         APawn@ me = cast<APawn>(ark::GetPlayerPawn());
-        if (me is null) { status.Text = T("Not in game", "Вы не в игре"); return; }
+        if (me is null) { status.Text = ark::Tr("Not in game"); return; }
         FVector p = me.K2_GetActorLocation();
         ark::SaveConfig(Key(), formatFloat(p.X, "", 0, 0) + "," + formatFloat(p.Y, "", 0, 0) + "," + formatFloat(p.Z, "", 0, 0));
         Show();
-        status.Text = T("Point ", "Точка ") + n + T(" saved", " сохранена");
+        status.Text = ark::Tr("Point ") + n + ark::Tr(" saved");
     }
     void Go() {
         FVector p;
-        if (!Parse(ark::Config(Key(), "none"), p)) { status.Text = T("Point ", "Точка ") + n + T(" is empty", " пуста"); return; }
+        if (!Parse(ark::Config(Key(), "none"), p)) { status.Text = ark::Tr("Point ") + n + ark::Tr(" is empty"); return; }
         TeleportTo(p + FVector(0, 0, 50));
     }
 }
@@ -48,28 +46,27 @@ bool Parse(const string &in s, FVector &out p) {
 void TeleportTo(const FVector &in p) {
     APawn@ me = cast<APawn>(ark::GetPlayerPawn());
     APlayerController@ pc = cast<APlayerController>(ark::GetPlayerController());
-    if (me is null) { status.Text = T("Not in game", "Вы не в игре"); return; }
+    if (me is null) { status.Text = ark::Tr("Not in game"); return; }
     float yaw = pc is null ? 0 : pc.ControlRotation.Yaw;
     bool ok = me.K2_TeleportTo(p, FRotator(0, yaw, 0));
-    status.Text = ok ? T("Teleported to ", "Перемещён в ") + Fmt(p) : T("Teleport blocked here", "Сюда переместиться нельзя");
+    status.Text = ok ? ark::Tr("Teleported to ") + Fmt(p) : ark::Tr("Teleport blocked here");
 }
 
 void Up() {
     APawn@ me = cast<APawn>(ark::GetPlayerPawn());
-    if (me is null) { status.Text = T("Not in game", "Вы не в игре"); return; }
+    if (me is null) { status.Text = ark::Tr("Not in game"); return; }
     TeleportTo(me.K2_GetActorLocation() + FVector(0, 0, 1000));
 }
 
 void OnLoad() {
-    status = win.Label(T("Save a point, then jump back to it from anywhere.",
-                         "Сохраните точку и возвращайтесь в неё откуда угодно."));
+    status = win.Label(ark::Tr("Save a point, then jump back to it from anywhere."));
     for (int i = 1; i <= 3; i++) {
         Slot s(i);
         slots.insertLast(s);
         s.label = win.Label("");
         s.Show();
-        win.Button(T("SAVE HERE AS ", "СОХРАНИТЬ ЗДЕСЬ КАК ") + i, UI::ClickFn(s.Save));
-        win.Button(T("GO TO ", "ПЕРЕЙТИ В ") + i, UI::ClickFn(s.Go));
+        win.Button(ark::Tr("SAVE HERE AS ") + i, UI::ClickFn(s.Save));
+        win.Button(ark::Tr("GO TO ") + i, UI::ClickFn(s.Go));
     }
-    win.Button(T("UP 1000 (UNSTUCK)", "ВВЕРХ НА 1000 (ЕСЛИ ЗАСТРЯЛ)"), @Up);
+    win.Button(ark::Tr("UP 1000 (UNSTUCK)"), @Up);
 }

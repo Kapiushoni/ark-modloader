@@ -1,0 +1,13 @@
+{
+  "id": "arkml.i18n",
+  "name": "Languages",
+  "version": "1.0.0",
+  "description": "Languages for the loader and all mods: follows the game's language (or the phone's, or a chosen one), translations from each mod's lang folder and from ARK's own localization. Can switch ARK itself to any of its 23 languages.",
+  "authors": [
+    "ArkModLoader"
+  ],
+  "loader": ">=1.2",
+  "native": [
+    "lib/arm64/libarkml_i18n.so"
+  ]
+}

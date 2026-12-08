@@ -1,0 +1,14 @@
+{
+  "id": "ui_editor_test",
+  "name": "Editor UI Test",
+  "version": "0.1.0",
+  "description": "Example: a Widget Blueprint made in the UE 4.17 editor, cooked into a pak and shown in the game.",
+  "authors": [
+    "ArkModLoader"
+  ],
+  "loader": ">=1.0",
+  "dependencies": {
+    "arkml.ui": "^1.3"
+  },
+  "scripts": "main.as"
+}

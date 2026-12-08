@@ -1,0 +1,10 @@
+{
+  "id": "crash_script",
+  "name": "Crash Test (script)",
+  "version": "1.0.0",
+  "description": "Crashes the game from a script's native call (to test the crash handler). Not for players.",
+  "authors": ["ArkModLoader"],
+  "loader": ">=1.2",
+  "dependencies": { "arkml.ui": "^1.0" },
+  "scripts": "main.as"
+}

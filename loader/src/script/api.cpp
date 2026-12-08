@@ -15,7 +15,8 @@
 #include "../dispatch.h"
 #include "../engine.h"
 #include "../events.h"
-#include "../i18n.h"
+#include "../mods.h"
+#include "arkml_services.h"
 #include "../log.h"
 #include "../sdk.h"
 #include "../ui.h"
@@ -42,7 +43,21 @@ void Print(const std::string& msg) {
 }
 std::string ModId() { Script* s = Current(); return s ? s->host.modId : ""; }
 std::string ModDir() { Script* s = Current(); return s ? s->host.modDir : ""; }
-std::string Lang() { return i18n::Lang(); }
+// Languages live in the "arkml.i18n" mod; without it scripts get English.
+const ArkI18nService* I18n() {
+    auto* s = static_cast<const ArkI18nService*>(mods::Service("arkml.i18n"));
+    return s && s->version >= 1 ? s : nullptr;
+}
+std::string Lang() {
+    const ArkI18nService* s = I18n();
+    return s ? s->lang() : "en";
+}
+// The text in the current language: the script's own lang/<language>.txt first, then other mods'
+// files, then the game's localization.
+std::string Tr(const std::string& text) {
+    const ArkI18nService* s = I18n();
+    return s ? s->tr(text.c_str(), Current()) : text;
+}
 double TimeNow() { return Now(); }
 
 // ------------------------------------------------------------------ config
@@ -341,6 +356,7 @@ void RegisterApi(asIScriptEngine* e) {
     R(e->RegisterGlobalFunction("string ModId()", asFUNCTION(ModId), asCALL_CDECL), "ModId");
     R(e->RegisterGlobalFunction("string ModDir()", asFUNCTION(ModDir), asCALL_CDECL), "ModDir");
     R(e->RegisterGlobalFunction("string Lang()", asFUNCTION(Lang), asCALL_CDECL), "Lang");
+    R(e->RegisterGlobalFunction("string Tr(const string &in)", asFUNCTION(Tr), asCALL_CDECL), "Tr");
     R(e->RegisterGlobalFunction("double Time()", asFUNCTION(TimeNow), asCALL_CDECL), "Time");
 
     R(e->RegisterGlobalFunction("string Config(const string &in, const string &in)", asFUNCTION(ConfigStr), asCALL_CDECL), "Config s");

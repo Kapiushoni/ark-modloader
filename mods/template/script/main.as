@@ -3,14 +3,12 @@
 // ходу, перезапуск игры не нужен. Ошибки с номером строки — в ArkMods/loader.log.
 // Типы игры называются как в UE C++ (APawn, UCharacterMovementComponent, FVector), поля и функции —
 // как в SDK-дампе (панель MODS -> DUMP SDK -> ArkMods/sdk/sdk.txt).
-const bool RU = ark::Lang() == "ru";
-string T(const string &in en, const string &in ru) { return RU ? ru : en; }
 
 // Переключатель прямо в панели MODS (выбор запоминается сам).
-UI::Control enabled = UI::Toggle(T("MY FEATURE", "МОЯ ФУНКЦИЯ"));
+UI::Control enabled = UI::Toggle(ark::Tr("MY FEATURE"));
 
 // Своё окно (панель MODS -> My Mod -> OPEN >).
-UI::Window win(T("My Mod", "Мой мод"));
+UI::Window win(ark::Tr("My Mod"));
 UI::Control info;
 
 float speed;              // настройка из config.ini (окно SETTINGS, кнопки -/+)
@@ -19,10 +17,10 @@ float original = -1;      // что было в игре: вернуть при 
 void OnLoad() {
     speed = ark::Config("walk_speed", 1200.0f);
     ark::ConfigRange("walk_speed", 100, 5000, 100);   // min, max, шаг
-    info = win.Label(T("Hello!", "Привет!"));
-    win.Button(T("SAY HELLO", "ПОЗДОРОВАТЬСЯ"), function() {
+    info = win.Label(ark::Tr("Hello!"));
+    win.Button(ark::Tr("SAY HELLO"), function() {
         print("hello from my mod");                     // пишется в ArkMods/loader.log
-        info.Text = T("Hello was logged", "Записано в лог");
+        info.Text = ark::Tr("Hello was logged");
     });
 }
 

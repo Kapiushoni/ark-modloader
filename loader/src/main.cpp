@@ -13,10 +13,10 @@
 #include <set>
 #include <string>
 
+#include "crash.h"
 #include "dispatch.h"
 #include "elfsym.h"
 #include "events.h"
-#include "i18n.h"
 #include "engine.h"
 #include "log.h"
 #include "mods.h"
@@ -24,7 +24,7 @@
 
 namespace {
 
-constexpr const char* kVersion = "1.1.4";
+constexpr const char* kVersion = "1.3.0";
 
 std::string PackageName() {
     char buf[256] = {};
@@ -182,7 +182,7 @@ void* LoaderThread(void*) {
     logx::OpenFile((modsDir + "/loader.log").c_str());
     LOG("ArkModLoader %s | pkg %s | mods dir %s", kVersion, pkg.c_str(), modsDir.c_str());
     SeedBundledMods("/data/data/" + pkg + "/files/arkml_bundle", modsDir);
-    i18n::Init(modsDir);
+    crash::Startup(modsDir);  // the previous run's crash verdict, before any mod loads
 
     while (!engine::Ready() || !engine::World()) usleep(250 * 1000);
     LOG("engine ready: %d objects, world %s", engine::Objects()->ObjObjects.NumElements,
@@ -190,12 +190,14 @@ void* LoaderThread(void*) {
     SelfTest();
 
     if (!events::Init()) LOGE("object creation events unavailable");
+    crash::Install();
     mods::Setup(modsDir, "/data/data/" + pkg + "/files/arkmods_cache", kVersion);
     LOG("watching %s (new, changed and removed mods are applied live)", modsDir.c_str());
 
     for (int t = 1;; ++t) {
         mods::Scan();
         sleep(3);
+        if (t == 40) crash::MarkHealthy();  // 2 minutes without a crash
         if (t % 20 == 0)
             LOG("alive: world=%s ProcessEvent calls=%llu", engine::Name(engine::World()).c_str(),
                 static_cast<unsigned long long>(dispatch::CallCount()));

@@ -25,13 +25,34 @@ int AddButton(int window, const char* text, ArkUiFn fn, void* user);
 int AddCheck(int window, const char* label, int* value, ArkUiChangedFn fn, void* user);
 int AddNumber(int window, const char* label, float* value, float min, float max, float step,
               ArkUiChangedFn fn, void* user);
+// v3 (see ArkUiService in arkml_services.h)
+int AddHeader(int window, const char* text);
+int AddSeparator(int window);
+int AddSpacer(int window, float height);
+int BeginRow(int window);
+int EndRow(int window);
+int AddTab(int window, const char* title);
+int AddChoice(int window, const char* label, const char* options, int* index, ArkUiChangedFn fn, void* user);
+int AddSlider(int window, const char* label, float* value, float min, float max, float step, ArkUiChangedFn fn,
+              void* user);
+int AddInput(int window, const char* label, char* buf, int size, ArkUiTextFn fn, void* user);
+int AddProgress(int window, const char* label, const float* value);
+int AddImage(int window, const char* path, float width, float height);
+void Remove(int id);
+void SetVisible(int id, int visible);
+void SetEnabled(int id, int enabled);
+void SetColor(int id, float r, float g, float b, float a);
+void SetOptions(int id, const char* options);
+void WindowLayout(int window, float width, float height, int anchor, int floating);
+void SetTab(int window, int tab);
+int GetTab(int window);
 void SetText(int id, const char* text);  // a control's text or a window's title
 void ShowWindow(int window, int mode);   // 1 show, 0 hide, -1 toggle
 bool WindowVisible(int window);
 
 // Valid only inside draw callbacks (HUD canvas is set up there).
 void DrawRect(float x, float y, float w, float h, float r, float g, float b, float a);
-void DrawText(const char* ascii, float x, float y, float scale, float r, float g, float b);
+void DrawText(const char* utf8, float x, float y, float scale, float r, float g, float b);
 
 // For menu mods (service v2, see arkml_services.h).
 void* Overlay();

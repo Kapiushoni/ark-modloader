@@ -1,0 +1,10 @@
+{
+  "id": "crash_native",
+  "name": "Crash Test (native)",
+  "version": "1.0.0",
+  "description": "Crashes the game on purpose (to test the crash handler). Not for players.",
+  "authors": ["ArkModLoader"],
+  "loader": ">=1.2",
+  "dependencies": { "arkml.ui": "^1.0" },
+  "native": ["lib/arm64/libcrash_native.so"]
+}

@@ -1,0 +1,4 @@
+# arkml.i18n — русский
+Languages = Языки
+# Название и описание в меню МОДЫ
+Languages for the loader and all mods: follows the game's language (or the phone's, or a chosen one), translations from each mod's lang folder and from ARK's own localization. Can switch ARK itself to any of its 23 languages. = Языки загрузчика и всех модов: по языку игры (или телефона, или выбранному), переводы из папки lang каждого мода и из локализации самой ARK. Может переключить саму ARK на любой из её 23 языков.

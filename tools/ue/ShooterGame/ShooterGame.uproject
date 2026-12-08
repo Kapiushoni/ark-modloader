@@ -1,0 +1,21 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "4.17",
+	"Category": "",
+	"Description": "ArkModLoader: assets for ARK Mobile 2.0.29 mods (UMG widgets, later blueprints). Named ShooterGame so /Game/... paths match the game.",
+	"TargetPlatforms": [
+		"Android"
+	],
+	"Modules": [
+		{
+			"Name": "ShooterGame",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "ArkPlaceholders",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	]
+}

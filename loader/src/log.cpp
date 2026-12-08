@@ -10,6 +10,13 @@ namespace logx {
 namespace {
 std::mutex gMu;
 FILE* gFile = nullptr;
+char gRing[kRecent][240];  // recent lines for crash reports
+int gRingNext = 0;         // written under gMu, read without it
+}
+
+const char* Recent(int i) {
+    int idx = (gRingNext + i) % kRecent;
+    return gRing[idx];
 }
 
 void OpenFile(const char* path) {
@@ -24,6 +31,8 @@ void WriteV(int prio, const char* prefix, const char* fmt, va_list ap) {
     vsnprintf(msg + n, sizeof msg - n, fmt, ap);
     __android_log_write(prio, "ArkModLoader", msg);
     std::lock_guard<std::mutex> l(gMu);
+    snprintf(gRing[gRingNext], sizeof gRing[0], "%s", msg);
+    gRingNext = (gRingNext + 1) % kRecent;
     if (gFile) {
         time_t t = time(nullptr);
         struct tm tm;

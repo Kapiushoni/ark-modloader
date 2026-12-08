@@ -1,0 +1,17 @@
+# rates — русский. Строка: английский текст = перевод.
+Rates = Множители
+1.0 \= game default. Changes apply at once. = 1.0 \= как в игре. Применяется сразу.
+# Множители
+XP = ОПЫТ
+TAMING SPEED = СКОРОСТЬ ПРИРУЧЕНИЯ
+HARVEST AMOUNT = ДОБЫЧА РЕСУРСОВ
+PLAYER DAMAGE = УРОН ИГРОКА
+PLAYER RESISTANCE = ЗАЩИТА ИГРОКА
+TAMED DINO DAMAGE = УРОН ПРИРУЧЁННЫХ
+FOOD DRAIN = РАСХОД ЕДЫ
+WATER DRAIN = РАСХОД ВОДЫ
+STAMINA DRAIN = РАСХОД ВЫНОСЛИВОСТИ
+HEALTH RECOVERY = ВОССТАНОВЛЕНИЕ ЗДОРОВЬЯ
+# Название и описание в меню МОДЫ
+Rates = Множители
+Multiplies XP, harvesting, taming and other game rates. = Множители опыта, добычи, приручения и других параметров игры.

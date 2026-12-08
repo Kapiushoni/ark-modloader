@@ -1,1 +1,1 @@
-arkml_ui arkml_modmenu cheat_menu hello_menu example spawner teleport rates netplay dirtywater
+arkml_i18n arkml_ui arkml_modmenu cheat_menu hello_menu example spawner teleport rates netplay dirtywater devtools graphics

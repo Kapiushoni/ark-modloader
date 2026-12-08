@@ -1,0 +1,3 @@
+# turbo_dodo — русский. Строка: английский текст = перевод.
+# Название и описание в меню МОДЫ
+Example of a mod made of files: a pak with an edited copy of the Dodo blueprint (6x walk speed) and a script that spawns it. = Пример мода из файлов: pak с изменённой копией блюпринта Додо (скорость ×6) и скрипт, который его спавнит.

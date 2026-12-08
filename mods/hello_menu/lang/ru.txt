@@ -1,0 +1,3 @@
+# hello_menu — русский. Строка: английский текст = перевод.
+# Название и описание в меню МОДЫ
+Renames PLAY ARK in the main menu (button_text setting). = Переименовывает PLAY ARK в главном меню (настройка button_text).

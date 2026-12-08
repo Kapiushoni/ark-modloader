@@ -440,3 +440,187 @@
 - Server settings: ShooterGameMode / ShooterGameState float and bool fields (DayCycleSpeedScale,
   DinoDamageMultiplier, ...); netplay writes them each second while hosting, remembers the game's
   values and restores them on reset / unload.
+
+## 1.2.0 (2026-12-07) — i18n as a mod (arkml.i18n)
+- Core has no languages any more: loader/src/i18n.* removed; loader service `lang` and script
+  `ark::Lang()` / new `ark::Tr(text)` ask the "arkml.i18n" service (English without it).
+- mods/arkml_i18n: language = config `language` game (default) | device | code. Game language via
+  /Script/Engine.Default__KismetInternationalizationLibrary GetCurrentLanguage / SetCurrentLanguage
+  (Culture, SaveToConfig=false) through ProcessEvent; `game_language` switches ARK itself live (main
+  menu "OPTIONS" -> "Настройки", "EXIT" -> "ВЫХОД") and gives the original language back when cleared
+  or on unload. Device: persist.sys.locale / ro.product.locale.
+- The game has 23 cultures in pakchunk0 (ShooterGame/Content/Localization/Game/<c>/ShooterGame.locres,
+  LocRes version 1 "compact": magic GUID, u8 version, i64 offset of the string array (FStrings,
+  negative length = UTF-16), then namespaces -> keys {FString key, u32 source hash, i32 string index}).
+  Read at runtime with FFileHelper::LoadFileToArray("../../../ShooterGame/Content/Localization/Game/
+  <c>/ShooterGame.locres") through the pak layer; en x ru = 5926 English->Russian pairs by key.
+- Lookup: owner's lang/<code>.txt (then base code), every mod's file, game dict exact, then for
+  ALL-CAPS text the game dict by uppercased English with the result uppercased (Latin/Greek/Cyrillic).
+  Results interned (stable pointers). Files: "English = translation", # comments, \n \t \= escapes,
+  "quoted" keeps edge spaces. Reload when language / file mtimes / owner tokens change (2 s tick),
+  `revision()` bumps.
+- arkml.ui translates mod window texts at build time with the window owner (scripts keep English);
+  rebuilds window lists on revision change. arkml.modmenu translates mod names/descriptions and the
+  toggle/window labels of a mod page (actions keep the English key), Relocalize() rebuilds everything
+  incl. the MODS entry text. Their old copies of i18n.cpp replaced by mods/shared/i18n.cpp (service
+  client, owner = own library base via dladdr).
+- No optional dependency on arkml.i18n: with one, disabling the language mod reloaded arkml.modmenu
+  and every mod above arkml.ui (cascade). The client looks the service up on each call instead.
+- Loader folder fingerprint skips the top-level lang/ folder: editing a translation does not reload
+  the mod (verified: Spawner not reloaded, i18n picked the file up).
+- Built-in script mods: T("en","ru") / RU tables converted to ark::Tr + lang/ru.txt (spawner, teleport,
+  rates, netplay, template); window labels stay English in code.
+- Verified on MuMu: live switch en -> ru (menu, MODS entry, Spawner window), game_language=ru switches
+  ARK and clearing it switches back, disabling / enabling the mod live (only it loads), restart keeps
+  the setting, loader.ini migrated to loader.ini.old.
+
+## 1.2.0 — crash handler (loader/src/crash.cpp)
+
+- `sigaction` for SEGV/BUS/ILL/FPE/ABRT/TRAP with SA_ONSTACK, installed after engine init (UE4's
+  handlers are already in place) and chained to the old handler afterwards; for SEGV & co. the
+  handler resets to SIG_DFL and returns, so the faulting instruction kills the process for real.
+  Alternate signal stack is set only on the game thread (posted through dispatch).
+- Report built in a static buffer with hand-written formatting (no malloc/stdio in the handler):
+  regs from `ucontext_t.uc_mcontext` (arm64: regs[31], sp, pc, pstate), backtrace = pc, lr, then
+  the frame-pointer chain bounded to 16 MB above sp. Library names/offsets from a table filled
+  with `dl_iterate_phdr` at install (56 libraries) plus every mod library at dlopen.
+- Blame: innermost frame inside a mod library, else the innermost script on the script stack
+  (`crash::EnterScript` in `script::Call`). Verdict in `crashes/last.txt` (mod, file, uptime),
+  read by `crash::Startup` before mods load; `early_crashes` counts unattributed crashes in the
+  first 90 s, reset after 2 min of play (t == 40 in the scan loop) or after a safe-mode run.
+- Log keeps the last 40 lines in a ring (`logx::Recent`) for the report.
+- On MuMu (x86_64 host, arm64 through NativeBridge) the reports are right: native null write →
+  `crash_native.5.libcrash_native.so+0x1898 [mod crash_native]`; script `strlen(0)` →
+  `libc.so+0x49b90`, blamed on the running script. debuggerd's own tombstone shows the
+  translator's x86 registers, which is why our arm64 report is the useful one there.
+  Our FATAL log line also shows up as debuggerd's "Abort message".
+
+## 1.2.0 — arkml.ui 1.2 (service v3)
+
+- Windows: model = flat control list; RowBegin/RowEnd and Tab are markers. Only the active tab's
+  page is built (whole scroll list again on add/remove/tab switch, same reason as before: widgets
+  added to a shown ScrollBoxAutoSize get no width). Tab strip is a HorizontalBox outside the scroll.
+- Slider / EditableTextBox: their delegates cannot be bound from native code, so open windows poll
+  `GetValue` / `GetText` every frame (one ProcessEvent each) and compare with what was shown.
+- EditableTextBox 4.17 takes colors from `WidgetStyle.{Background,Foreground}Color` (SlateColor,
+  ColorUseRule 0), not the widget's own properties; font copied from the game's TextBlock
+  (FontObject + typeface + size only, never the whole FSlateFontInfo: it holds a TSharedPtr).
+  On Android a tap opens UE4's native text dialog (Ok/Cancel); GetText changes after Ok.
+- Slider: default thumb too small for touch -> `WidgetStyle.NormalThumbImage.ImageSize` 30x30,
+  `BarThickness` 6 (umg::SetProp takes dotted paths through struct properties, kProp_Extra = struct).
+- ProgressBar in ARK has `SetPercent(float, int32 InterpKey)` (extra param vs stock UE).
+- Floating windows: not counted by AnyOpen (mod touch handlers keep working), not closed by other
+  windows, hidden while a modal menu (MODS screen) is open.
+
+## 1.2.0 — devtools (mods/devtools)
+
+- Native mod on the arkml.ui v3 service. The whole window is rebuilt (`remove(window)` + add again)
+  after every action, on the next tick: never inside a UI callback (the rebuild frees the callback
+  data, and other queued callbacks may still point at it). Only the active tab's page is built.
+- Android text input: UE4 copies every keystroke into the EditableTextBox while its system dialog
+  is open, and HasKeyboardFocus stays true even after OK. arkml.ui hooks the JNI export
+  `Java_com_epicgames_ue4_GameActivity_nativeVirtualKeyboardResult` (OK / Cancel) and reports an
+  input's text only after it; without the hook (other platforms) at once.
+- `stat none` does not clear `stat fps` in this build; `stat fps` again toggles it off.
+- Testing over adb: the dialog's field needs a tap before `input text` (else the text goes nowhere).
+
+## 1.2.0 — graphics (mods/graphics)
+
+- Console variables through `mods/shared/cvar.*` (IConsoleManager singleton + FindConsoleVariable,
+  Set / GetFloat found through the vtables of the exported FConsoleVariable* classes), set with
+  ECVF_SetByConsole: higher than the scalability (`sg.*`) the game's own menu sets, so the game
+  menu does not undo them. Checked once a second; a value changed behind our back is set again.
+- Game defaults on MuMu (main menu): r.ScreenPercentage 68, r.ViewDistanceScale 0.6,
+  grass/foliage.DensityScale 0.4, r.ShadowQuality 2, Shadow.MaxResolution 1024, CSM.MaxCascades 1,
+  r.MaxAnisotropy 4, r.MobileHDR 1, r.MobileMSAA 1. Not in this build: grass.CullDistanceScale,
+  r.LandscapeLOD*DistributionScale, r.MobileFrameRate.
+- Main menu on MuMu: game values ~24 FPS, Potato ~24 (CPU-bound), Ultra ~17.
+
+## 1.2.0 — AmberInstaller (amberinstaller/)
+
+- Java app, no Gradle (aapt2 -> javac with core-lambda-stubs.jar -> d8 -> zipalign -> apksigner),
+  ~75 KB, minSdk 24. Key `amber.keystore` (gitignored, keep it: updates need the same key).
+- Assets: only the release's `-magisk.zip` (loader/libarkmodloader.so, mods/bundle.tar, VERSION).
+  Module mode: `magisk --install-module` / `ksud module install` / `apd module install`.
+  Direct mode: loader into the game's lib dir (owner and SELinux context copied from
+  libgnustl_shared.so), VERSION + bundle.tar into <game data>/files/arkml_bundle (game uid, context
+  of the data dir) - the loader's SeedBundledMods picks them up as for the Magisk module.
+- ElfPatch.java adds DT_NEEDED without LIEF. What it took to load under MuMu's Intel Houdini (the
+  ARM translator gives only "dlopen failed"; an arm64 test binary calling dlopen + dlerror showed
+  the first cause):
+  1. Android 10+ linker reads DT_NEEDED names through the .dynstr *section header* (sh_link of
+     .dynamic): "get_string CHECK 'index < strtab_size_' failed" until that header is moved too.
+  2. The new DT_NEEDED first in .dynamic (as LIEF does).
+  3. The new PT_LOAD (in the PT_NOTE's slot) right after the other PT_LOADs, page-aligned, and its
+     data right after the loaded part of the file; .symtab/.strtab/section headers move down by
+     whole pages. A segment after the section header table loads in a plain executable under
+     Houdini but not in the app process.
+- Status of a direct install comes from the dynamic section (a grep for the name is wrong: the
+  string stays in .dynstr after an uninstall), the version from arkml_bundle/VERSION or loader.log.
+- Tested on MuMu: status, uninstall (LIEF-patched and own), install from GitHub (1.1.4), from a
+  file (1.2.0, bundled mods updated), game starts with and without the loader. Module mode
+  (Magisk / KernelSU / APatch) not tested: no such device.
+
+## 1.2.0 — website (site/)
+
+- Plain HTML/CSS/JS, no build step. Russian is the HTML itself, English is a dictionary in app.js
+  (keys = data-t attributes); the choice is kept in localStorage, default from navigator.language.
+- site/mods.js is generated by tools/make_site.py from tools/bundled_mods.txt (names and
+  descriptions from mod.json, Russian from lang/ru.txt; icons copied to site/mods/). The Pages
+  workflow regenerates it on deploy.
+- Download buttons point at the releases page and switch to direct asset links (.apk, -magisk.zip,
+  the MuMu .zip) once the GitHub API answers.
+- Screenshots in site/img are from MuMu (1.2.0, main menu).
+- Publishing needs: Settings -> Pages -> Source: GitHub Actions, then a push to main.
+
+## 1.2.0 — dedicated server (Netplay 0.3.0)
+- No server build of ARK Mobile exists; the client keeps the server code (listen server), so
+  "dedicated" = the listen server without a local player. Config `dedicated = true`: at the main
+  menu (UGameplayStatics::GetCurrentLevelName contains "MainMenu") netplay runs `open <map>?listen`
+  (retried every 30 s).
+- Rendering: static FViewport::SetGameRenderingEnabled(false, 0) (_ZN9FViewport23SetGameRenderingEnabledEbi)
+  stops the whole viewport draw, UMG included -> the screen is black, our windows are not visible.
+  MuMu: game process ~172% CPU with rendering, ~131% without (host idle on The Island).
+- The single-player save possesses the host's survivor on map load. Dedicated: UnPossess() +
+  SetSleeping(true, false) -> the body sleeps in the world like a logged-out player; the local
+  DoServerCheckUnfreeze is skipped so the host never gets the spawn screen. Turning the mode off at
+  runtime leaves the host bodiless (respawn screen) -> takes effect on the next start.
+- Saving: AShooterGameMode::SaveWorld(false, false) (_ZN16AShooterGameMode9SaveWorldEbb) writes
+  M_TheIsland.ark (+ .arktribe); fine while hosting. Game mode has TimeUntilNextSave (0x7a0) and
+  AutoSavePeriodMinutes (0x7a8) - not relied on; netplay saves every save_minutes itself.
+- Leash (ListenServerClampPlayerLocations) is skipped in dedicated mode (no host pawn to pull to).
+- Clone of the server instance joining (same player id) takes over the sleeping host survivor -
+  that is the "saved survivor restored" path; tested: joined via 10.0.2.2, walked, left.
+  The server notices a player who vanished (app killed) after ~3 min (net driver timeout).
+- tools/netplay/dedicated.py: sets the config through adb, restarts the game if running, starts
+  udptun + relay (netplay_relay.serve), watchdog (pidof every 5 s -> relaunch), prints [netplay]
+  log lines (tail -n +N, reset on a new pid). Killed game: back hosting in ~35 s.
+
+## 1.2.0 — crash handler changes (after review)
+- Blamed mod is NOT switched off any more: crashNote "crashed the game last time (ArkMods/crashes)"
+  shown while it stays loaded (Resolve notes: loaded -> note = crashNote); cleared on any user
+  toggle. Switched off only when the same mod crashed the game at start (uptime < 90 s) two runs in
+  a row: crashes/early_mod_crashes = "<mod> <n>".
+- Symbolization: crash::Install (game libraries loaded) rewrites the previous report: frames
+  "libX.so+0xOFF" -> dladdr(base + off) -> __cxa_demangle (dlsym RTLD_DEFAULT), parameters cut.
+  libUE4.so exports everything (nearest symbol is usually the right function); libarkmodloader's
+  internals are hidden, libc under Houdini is not resolved by dladdr.
+- Hang after a crash: on MuMu the chained UE4 handler left the game thread asleep on a futex
+  (signals blocked), process alive and frozen forever. Handler now does signal(SIGALRM, SIG_DFL);
+  alarm(8) before chaining -> process ends 8 s later at the latest (verified: exits ~8 s after).
+
+## UE 4.17 editor environment — step 1: how the game is cooked (2026-12-08)
+- Engine: "++UE4+Release-4.17" (build path strings in libUE4.so); patch number not recorded. The
+  launcher offers 4.17.2; patches within 4.17 keep the package format.
+- Cook target: Android ASTC only (bMultiTargetFormat_ASTC, all other formats off), ES3.1 + Vulkan
+  (Engine/GlobalShaderCache-GLSL_ES3_1_ANDROID.bin, -SF_VULKAN_ES31_ANDROID.bin), MobileHDR on,
+  forward shading off. Packages unversioned, licensee 0, no custom versions = stock serialization.
+- main.obb: pak v4, mount ../../../ (Engine + ShooterGame, 34285 files, incl. all engine content
+  and ShooterGame/AssetRegistry.bin + DevelopmentAssetRegistry.bin); patch.obb: mount
+  ../../../ShooterGame/Content/PrimalEarth/ (23609 files).
+- tools/ue/ShooterGame = project template with those settings (project must be named ShooterGame
+  so /Game/... maps to the game's content). Game's renderer/Android sections copied, without its
+  keys / IDs. Mod assets go under Content/Mods/<mod>/.
+- Classes of the game (/Script/ShooterGame.*) are native code in libUE4.so, not assets: blueprints
+  that derive from them need stub C++ classes in the editor (later, generated from the SDK dump).
+  The game's cooked blueprints cannot be opened in the editor (graphs stripped by cooking).

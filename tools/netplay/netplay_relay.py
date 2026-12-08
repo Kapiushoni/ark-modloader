@@ -85,10 +85,14 @@ def main():
     a = find_adb(args.adb)
     args.serial = find_device(a, args.serial)
     start_tunnel(a, args.serial)
+    serve(args.port, args.serial)
 
+
+def serve(port, serial):
+    """Carries players' datagrams between UDP `port` on this PC and the tunnel; never returns."""
     udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    udp.bind(("0.0.0.0", args.port))
-    print(f"relay: UDP {args.port} on this PC -> game in {args.serial}. Keep this window open while hosting.", flush=True)
+    udp.bind(("0.0.0.0", port))
+    print(f"relay: UDP {port} on this PC -> game in {serial}. Keep this window open while hosting.", flush=True)
     for name, ips in host_ips():
         print(f"  friends connect to {ips}  ({name})", flush=True)
     clients = {}
